@@ -82,12 +82,14 @@ export function createSaveRouter(db, { now = () => new Date() } = {}) {
 
     // Generating a map takes ~50 ms: keep the latest few
     const maps = new Map();
-    const mapFor = (seed) => {
-        if (!maps.has(seed)) {
+    // (a campaign keeps the generator version it started with)
+    const mapFor = (seed, version = 1) => {
+        const key = `${version}:${seed}`;
+        if (!maps.has(key)) {
             if (maps.size >= 20) maps.delete(maps.keys().next().value);
-            maps.set(seed, generateMap({ seed }));
+            maps.set(key, generateMap({ seed, version }));
         }
-        return maps.get(seed);
+        return maps.get(key);
     };
 
     const view = (row) =>
@@ -105,7 +107,7 @@ export function createSaveRouter(db, { now = () => new Date() } = {}) {
             const result = withTimeZone(data.timeZone, () =>
                 settleGame(
                     { tasks: data.tasks, ledger: data.ledger, campaign: data.campaign },
-                    { now: now(), map: mapFor(data.campaign.seed) },
+                    { now: now(), map: mapFor(data.campaign.seed, data.campaign.mapVersion ?? 1) },
                 ),
             );
             if (result.state.ledger.settledThrough === data.ledger.settledThrough) return row;

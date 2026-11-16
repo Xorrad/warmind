@@ -8,7 +8,7 @@
  * bar, which would wipe a real campaign.
  */
 
-import { generateMap } from '/engine/mapgen.js';
+import { generateMap, MAP_VERSION } from '/engine/mapgen.js';
 import { deployUnits, ownedMap } from '/engine/units.js';
 import { settleGame } from '/engine/turn.js';
 import { createMapView } from './ui/map.js';
@@ -71,13 +71,18 @@ function load(seed) {
         history.replaceState(null, '', url);
     }
 
-    baseMap = generateMap({ seed });
+    // A campaign keeps the generator version it started with (its map must
+    // not change); a new one gets the current version
+    const existing = store.get().campaign;
+    const keep = existing?.seed === String(seed);
+    const version = keep ? (existing.mapVersion ?? 1) : MAP_VERSION;
+    baseMap = generateMap({ seed, version });
     map = null;
     mapCampaign = null;
     game.reset();
     // Units and owners belong to a map: start a new campaign for a new seed
-    if (store.get().campaign?.seed !== baseMap.seed) {
-        store.update((s) => ({ ...s, campaign: { ...deployUnits(baseMap), startedOn: dayKey(clockNow()) } }));
+    if (!keep) {
+        store.update((s) => ({ ...s, campaign: { ...deployUnits(baseMap), mapVersion: version, startedOn: dayKey(clockNow()) } }));
     } else if (!store.get().campaign.startedOn) {
         // Campaigns saved before turns were counted start counting today
         store.update((s) => ({ ...s, campaign: { ...s.campaign, startedOn: dayKey(clockNow()) } }));

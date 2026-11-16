@@ -10,6 +10,23 @@ export const MAP = {
     width: 1600,
     height: 1000,
     provinceCount: 200,
+    /**
+     * Version 2 maps (see mapgen.js): more cells, of which `countryShare`
+     * make the country (≈ as many provinces as version 1); the outline is
+     * inland-ness plus `outlineNoise` × noise.
+     */
+    v2: {
+        provinceCount: 290,
+        countryShare: 0.74,
+        outlineNoise: 0.8,
+        /** Random nudge to the elevation when picking hills: scattered, not one blob. */
+        hillNoise: 0.3,
+        /** Random nudge to the moisture when picking forests: scattered too. */
+        forestNoise: 1,
+        // Longer, rougher ranges; `frontier`: up to that many more along
+        // the border with the foreign lands
+        ranges: { count: 4, minEdges: 7, maxEdges: 14, width: 26, smoothing: 1, rough: true, frontier: 3 },
+    },
     factionCount: 5,
     /** Lloyd relaxation passes: more = more regular province sizes. */
     relaxIterations: 1,
@@ -49,7 +66,7 @@ export const TERRAINS = {
     mountains: { label: 'Mountains', color: '#9b918a', attack: 0.6, defense: 1.5, moveCost: 2, passable: true },
     city: { label: 'City', color: '#c8c0c8', attack: 1.0, defense: 1.3, moveCost: 1, passable: true },
     /** overlay: drawn on top of the borders it follows instead of as a tile. */
-    range: { label: 'Mountain range', color: '#5e5650', passable: false, overlay: true },
+    range: { label: 'Mountain range', color: '#8a7a64', passable: false, overlay: true },
     sea: { label: 'Sea', color: '#8fb3d3', passable: false },
 };
 
