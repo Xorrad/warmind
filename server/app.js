@@ -67,8 +67,10 @@ export function cleanPageUrls(dir) {
  */
 export function contentSecurityPolicy() {
     const html = fs.readFileSync(path.join(root, 'client/index.html'), 'utf8');
+    // Browsers hash the script as parsed, with line breaks normalised to \n
+    // (the file may have \r\n, e.g. a checkout with core.autocrlf)
     const hashes = [...html.matchAll(/<script type="importmap">([\s\S]*?)<\/script>/g)].map(
-        (m) => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`,
+        (m) => `'sha256-${crypto.createHash('sha256').update(m[1].replace(/\r\n?/g, '\n')).digest('base64')}'`,
     );
     return [
         "default-src 'self'",
