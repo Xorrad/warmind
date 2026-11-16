@@ -2,11 +2,25 @@
 
 /* ---------- Map ---------- */
 
-.map,
-.map svg {
+/* The map sheet gets its size from map-frame.js (the map's proportions) */
+.map {
     width: 100%;
     height: 100%;
+}
+
+/* The map's SVG, in a window the size of the sheet (map-frame.js sizes it,
+   larger than the sheet, and slides it while dragging or zooming) */
+.map-print {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+}
+
+.map-print > svg {
+    position: absolute;
     display: block;
+    transform-origin: 0 0;
+    will-change: transform;
 }
 
 .province {
@@ -1431,7 +1445,8 @@
 
 @keyframes flash-captured {
     50% {
-        filter: brightness(1.7) saturate(1.3);
+        /* Lighter, still a faded ink */
+        filter: brightness(1.35) saturate(0.8);
     }
 }
 
@@ -1450,7 +1465,7 @@
 @keyframes focus-pulse {
     50% {
         stroke-width: 9;
-        filter: brightness(1.4);
+        filter: brightness(1.25) saturate(0.85);
     }
 }
 
@@ -1463,7 +1478,7 @@
 
     /* No blinking: captured provinces stay lit instead */
     .province.flash-captured {
-        filter: brightness(1.3);
+        filter: brightness(1.25) saturate(0.8);
     }
 }
 
@@ -1942,25 +1957,51 @@ input[type='radio'] {
 
 .map {
     position: relative;
+    /* The blank paper the map is printed on, seen where the print fades */
+    --sheet: #e3d3ae;
 }
 
-/* Faction colours as faded washes of ink */
-.map .provinces,
-.map .overlays {
-    filter: sepia(0.45) saturate(0.6) brightness(0.98);
+/* The print fades into the paper towards the edges of the sheet */
+.map-print {
+    --fade: 56px;
+    mask-image:
+        linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent),
+        linear-gradient(to bottom, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+    mask-composite: intersect;
 }
+
+@media (max-width: 720px) {
+    .map-print {
+        --fade: 28px;
+    }
+}
+
+/* The map and the paper printed over it follow the torn edge of the sheet */
+.map-print,
+.map-paper {
+    clip-path: var(--tear, none);
+}
+
+.map.pannable .map-print > svg {
+    cursor: grab;
+}
+
+.map.panning .map-print > svg {
+    cursor: grabbing;
+}
+
+/* Faction colours are faded washes of ink: see fadedInk() in map.js */
 
 /* Paper printed over the whole map, plus a coffee ring and two burn
-   marks (clicks go through) */
-.map::after {
-    content: '';
+   marks, and its browned edges (clicks go through) */
+.map-paper {
     position: absolute;
     inset: 0;
     pointer-events: none;
     background-image:
         radial-gradient(circle at 86% 14%, transparent 52px, rgba(110, 62, 18, 0.22) 54px, rgba(110, 62, 18, 0.08) 58px, transparent 61px),
         radial-gradient(circle at 87% 15%, transparent 49px, rgba(110, 62, 18, 0.12) 51px, transparent 54px),
-        radial-gradient(circle at 23% 83%, rgba(25, 12, 4, 0.75) 0 4px, rgba(70, 35, 10, 0.4) 6px, transparent 11px),
+        radial-gradient(circle at 63% 88%, rgba(25, 12, 4, 0.75) 0 4px, rgba(70, 35, 10, 0.4) 6px, transparent 11px),
         radial-gradient(circle at 97% 4%, rgba(25, 12, 4, 0.7) 0 3px, rgba(70, 35, 10, 0.35) 5px, transparent 9px), var(--relief);
     mix-blend-mode: multiply;
     opacity: 0.7;
@@ -2188,11 +2229,6 @@ input[type='radio'] {
     background: rgba(255, 248, 230, 0.5);
 }
 
-/* The map, a sheet lying on the table */
-.map svg {
-    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6));
-}
-
 /* ---------- Province card: coordinates and the unit's orders ---------- */
 
 .province-coords {
@@ -2364,4 +2400,321 @@ input[type='radio'] {
     letter-spacing: 0.08em;
     text-transform: uppercase;
     white-space: nowrap;
+}
+
+/* ---------- Map furniture: compass rose, scale ruler, zoom ---------- */
+
+/* Drawn on the map: printed ink, blended into the paper and the colours */
+.map-furniture {
+    position: absolute;
+    left: 22px;
+    bottom: 18px;
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+    pointer-events: none;
+    color: #3a2c1e;
+    mix-blend-mode: multiply;
+    opacity: 0.9;
+}
+
+.map-compass,
+.ruler-bar {
+    filter: url(#map-ink);
+}
+
+/* Holds the filter only */
+.map > .map-ink-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.map-compass {
+    width: 78px;
+    height: auto;
+}
+
+.compass-n {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 13px;
+    fill: #8e3426;
+}
+
+.map-ruler {
+    display: grid;
+    gap: 2px;
+    padding-bottom: 6px;
+    font-size: 0.68rem;
+}
+
+/* Alternating ink and paper blocks, like an engraved scale bar */
+.ruler-bar {
+    display: flex;
+    height: 6px;
+    border: 1.2px solid currentColor;
+}
+
+.ruler-bar span {
+    flex: 1;
+    background: #e9dcbc;
+}
+
+.ruler-bar span:nth-child(odd) {
+    background: currentColor;
+}
+
+.ruler-labels {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font);
+}
+
+.map-zoom {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.map-zoom button {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.map-zoom button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+@media (max-width: 720px) {
+    .map-compass {
+        width: 56px;
+    }
+}
+
+.map-zoom button svg {
+    width: 15px;
+    height: 15px;
+}
+
+.map-lens-toggle[aria-pressed='true'] {
+    --sheet: var(--stamp-red);
+    color: var(--on-accent);
+}
+
+.map.magnifying .map-print > svg {
+    cursor: crosshair;
+}
+
+/* ---------- Magnifying glass ---------- */
+
+.map-lens {
+    position: absolute;
+    z-index: 2;
+    width: 180px;
+    height: 180px;
+    pointer-events: none;
+}
+
+/* The handle, behind the rim, down to the right */
+.map-lens::before {
+    content: '';
+    position: absolute;
+    left: 150px;
+    top: 150px;
+    width: 18px;
+    height: 70px;
+    border-radius: 5px;
+    background: linear-gradient(90deg, #2a1a0e, #6b4a2c 45%, #2a1a0e);
+    box-shadow: 2px 4px 8px rgba(0, 0, 0, 0.45);
+    rotate: -45deg;
+    transform-origin: 50% 0;
+}
+
+.map-lens-glass {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 50%;
+    /* Brass rim, then a thin dark bezel */
+    box-shadow:
+        0 0 0 3px #3a2a1a,
+        0 0 0 7px #a8823f,
+        0 0 0 8px #3a2a1a,
+        4px 8px 18px rgba(0, 0, 0, 0.5);
+    background: var(--map-bg);
+}
+
+.map-lens-glass svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* A reflection on the glass */
+.map-lens-glass::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.35), transparent 32%),
+        radial-gradient(circle at 50% 50%, transparent 62%, rgba(40, 24, 8, 0.28) 100%);
+}
+
+/* No hover on touch screens: no glass */
+@media (hover: none) {
+    .map-lens-toggle {
+        display: none;
+    }
+}
+
+/* The map's own edges fading into the paper (map.js): clicks go through */
+.edge-fade {
+    pointer-events: none;
+}
+
+/* Foreign lands around the map (map.js): drawn only, never clicked */
+.foreign {
+    pointer-events: none;
+}
+
+.foreign-land,
+.foreign-sea {
+    stroke: var(--map-stroke);
+    stroke-width: 0.8;
+    stroke-opacity: 0.45;
+}
+
+.hatch-line {
+    stroke: var(--map-stroke);
+    stroke-width: 0.9;
+    stroke-opacity: 0.38;
+}
+
+/* Provinces have no outline of their own: borders are drawn once each
+   (map.js drawBorders). Highlights still outline them. */
+.province:not(.selected):not(.move-target):not(.attack-target):not(.flash-captured):not(.flash-held):not(.focus-pulse) {
+    stroke: none;
+}
+
+.borders path {
+    fill: none;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+
+.border-solid {
+    stroke: var(--map-stroke);
+    stroke-width: 1.3;
+}
+
+/* Front lines between factions: oxblood ink over a faint red glow */
+.border-faction {
+    stroke: #55271f;
+    stroke-width: 1.7;
+}
+
+.border-faction-glow {
+    stroke: #8e3a2c;
+    stroke-width: 6;
+    stroke-opacity: 0.13;
+}
+
+/* Coasts: blue-grey, with a pale glow on the water */
+.border-coast {
+    stroke: #46636f;
+    stroke-width: 1.3;
+}
+
+.border-coast-glow {
+    stroke: #8fb4c6;
+    stroke-width: 5;
+    stroke-opacity: 0.45;
+}
+
+/* The country's edge: a brown dash-dot boundary */
+.border-frontier {
+    stroke: #4a3624;
+    stroke-width: 1.6;
+    stroke-dasharray: 9 3 1.5 3;
+}
+
+/* Inside a faction: grey dots */
+.border-internal {
+    stroke: #6b6358;
+    stroke-width: 1.3;
+    stroke-dasharray: 0.1 4;
+    stroke-opacity: 0.85;
+}
+
+/* Mountain ranges: edges fading into the land around (halos), then
+   hand-drawn peaks */
+.range-halo {
+    fill: none;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.mountains {
+    pointer-events: none;
+}
+
+.mountain {
+    fill: #c9bba0;
+    stroke: var(--map-stroke);
+    stroke-width: 0.9;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+/* Seas: plain water, not selectable (clicks go to the map: deselect) */
+.province.terrain-sea {
+    pointer-events: none;
+}
+
+.foreign-sea {
+    stroke: none;
+}
+
+.waves,
+.wave-texture {
+    pointer-events: none;
+}
+
+/* Barely there: a texture, not marks */
+.wave {
+    fill: none;
+    stroke: #4f7080;
+    stroke-width: 1.1;
+    stroke-linecap: round;
+    stroke-opacity: 0.25;
+}
+
+/* Terrain icons (map.js): colourless ink drawings, clicks go to the province */
+.icons,
+.terrain-icons {
+    pointer-events: none;
+}
+
+.icon {
+    fill: none;
+    stroke: var(--map-stroke);
+    stroke-width: 0.8;
+    stroke-linejoin: round;
+    stroke-linecap: round;
 }

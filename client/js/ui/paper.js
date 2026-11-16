@@ -11,9 +11,9 @@
 
 /** What becomes paper, and how rough its edges are. */
 const KINDS = [
-    // Large sheets lying on the table, under the top bar and the folders
+    // Large sheets lying on the table: the top bar, the side panel, the map
     {
-        selector: '.topbar, .sidebar',
+        selector: '.topbar, .sidebar, .map',
         amplitude: 4,
         step: 14,
         corner: 12,
@@ -26,7 +26,7 @@ const KINDS = [
     },
     {
         selector:
-            '.action, .modal-actions button, .shortcuts button, .dev-controls button, .logout, .session-skip, .auth-form button.primary, .auth-tabs button, .view-toggle, .count, .gain-badge, .streak-badge, .save-status',
+            '.action, .map-zoom button, .modal-actions button, .shortcuts button, .dev-controls button, .logout, .session-skip, .auth-form button.primary, .auth-tabs button, .view-toggle, .count, .gain-badge, .streak-badge, .save-status',
         amplitude: 1.6,
         step: 6,
         corner: 3,

@@ -7,8 +7,19 @@
 
 import { TERRAINS } from '/engine/config.js';
 import { movesLeft } from '/engine/units.js';
+import { foreignRing, withFrontier } from '/engine/foreign.js';
+import { createRng } from '/engine/rng.js';
+import { createMapFrame } from './map-frame.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Outer share of the foreign lands that fades into the paper. */
+const EDGE_FADE_SHARE = 0.3;
+/** Every sea, in the country and around it: one light blue. */
+const SEA = '#bcd2dc';
+/** Colour of foreign land (faded like the factions). */
+const FOREIGN_LAND = '#a39a83';
+/** Id of the group holding the whole map (there is one map per page). */
+const CONTENT_ID = 'map-content';
 
 /**
  * @typedef {'political'|'terrain'} MapMode
@@ -30,10 +41,18 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     let selectedId = null;
     /** @type {Map<number, SVGPathElement>} */
     const paths = new Map();
+    /** Outline of each province as drawn (with the frontier). */
+    const outlinesById = new Map();
+    /** Mountain icons of each range's path. */
+    const mountainsOf = new Map();
+    let borderLayer = el('g', { class: 'borders' });
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     container.replaceChildren(svg);
+    // The sheet around the map: size, zoom, magnifying glass, compass and
+    // ruler. The glass shows the group holding the whole map (CONTENT_ID).
+    const frame = createMapFrame(container, svg, CONTENT_ID);
     let unitLayer = el('g', { class: 'units' });
     let targetLayer = el('g', { class: 'targets' });
     let effectLayer = el('g', { class: 'effects' });
@@ -45,14 +64,21 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             onUnitClick?.(Number(counter.dataset.unitId), e);
             return;
         }
-        const id = e.target.dataset?.id;
-        select(id === undefined ? null : Number(id));
+        const id = e.target.dataset?.id === undefined ? null : Number(e.target.dataset.id);
+        // Clicking the selected province again deselects it
+        select(id === selectedId ? null : id);
+    });
+    // So does clicking the table around the map
+    container.parentElement.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget && selectedId !== null) select(null);
     });
 
     function fillFor(province) {
         const terrain = TERRAINS[province.terrain];
         // Impassable provinces have no owner: always show their terrain
-        return mode === 'terrain' || !terrain.passable ? terrain.color : map.factions[province.owner].color;
+        // All seas are the same light blue (here and around the country)
+        if (province.terrain === 'sea') return SEA;
+        return paleInk(mode === 'terrain' || !terrain.passable ? terrain.color : map.factions[province.owner].color);
     }
 
     /** Draw (or redraw) the whole map. */
@@ -60,18 +86,40 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         map = newMap;
         selectedId = null;
         paths.clear();
-        svg.setAttribute('viewBox', `0 0 ${map.width} ${map.height}`);
+        // Foreign lands around the map (drawn only), so the fade at the
+        // edges of the sheet falls on them rather than on the map
+        const foreign = foreignRing(map);
+        // The view stays on the country: its extent (the whole rectangle in
+        // version 1, its irregular outline's box in version 2)
+        const xs = map.provinces.flatMap((p) => p.polygon.map((pt) => pt[0]));
+        const ys = map.provinces.flatMap((p) => p.polygon.map((pt) => pt[1]));
+        const country = {
+            x: Math.min(...xs),
+            y: Math.min(...ys),
+            width: Math.max(...xs) - Math.min(...xs),
+            height: Math.max(...ys) - Math.min(...ys),
+        };
+        // (the view may go over the solid part of the foreign lands, not
+        // their outer strip, which fades into the paper)
+        frame.setMap(map, foreign.ring * (1 - EDGE_FADE_SHARE), country);
 
         const provinceLayer = el('g', { class: 'provinces' });
+        const waveLayer = el('g', { class: 'waves' });
+        const iconLayer = el('g', { class: 'icons' });
+        outlinesById.clear();
+        mountainsOf.clear();
         // Overlays (mountain ranges) lie on top of the borders they follow
         const overlayLayer = el('g', { class: 'overlays' });
         const markerLayer = el('g', { class: 'markers' });
 
         for (const p of map.provinces) {
             const terrain = TERRAINS[p.terrain];
+            // On the map's edge, the jagged frontier with the foreign lands
+            const shape = withFrontier(p.polygon, foreign.frontier, map);
+            outlinesById.set(p.id, shape);
             const path = el('path', {
                 class: `province terrain-${p.terrain}${terrain.passable ? '' : ' impassable'}`,
-                d: `M${p.polygon.map((pt) => pt.join(',')).join('L')}Z`,
+                d: `M${shape.map((pt) => pt.join(',')).join('L')}Z`,
                 'data-id': p.id,
                 fill: fillFor(p),
             });
@@ -79,7 +127,29 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             title.textContent = `${p.name} (${TERRAINS[p.terrain].label})`;
             path.append(title);
             paths.set(p.id, path);
-            (terrain.overlay ? overlayLayer : provinceLayer).append(path);
+            if (p.terrain === 'range') {
+                // Mountain ranges: no outline, their edge fades into what is
+                // around (halos of their own colour), then hand-drawn peaks
+                const d = path.getAttribute('d');
+                const colour = fillFor(p);
+                for (const [width, opacity] of [
+                    [14, 0.16],
+                    [7, 0.3],
+                ])
+                    overlayLayer.append(
+                        el('path', { class: 'range-halo', d, stroke: colour, 'stroke-width': width, 'stroke-opacity': opacity }),
+                    );
+                const icons = mountainIcons(p, map.seed);
+                overlayLayer.append(path, icons);
+                // Kept over the range, even when it is brought to the front
+                mountainsOf.set(path, icons);
+            } else provinceLayer.append(path);
+            // Terrain icons (trees, mountains, hills, grass), fading
+            // out towards the edges
+            const icons = terrainIcons(p, shape, map);
+            if (icons) iconLayer.append(icons);
+            // Seas: a faint texture of waves
+            if (p.terrain === 'sea') waveLayer.append(waveTexture(path.getAttribute('d')));
 
             if (p.isCapital) {
                 markerLayer.append(el('circle', { class: 'capital-marker', cx: p.center[0], cy: p.center[1], r: 9 }));
@@ -91,7 +161,25 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         targetLayer = el('g', { class: 'targets' });
         effectLayer = el('g', { class: 'effects' });
         unitLayer = el('g', { class: 'units' });
-        svg.replaceChildren(provinceLayer, overlayLayer, markerLayer, targetLayer, effectLayer, unitLayer);
+        const fade = edgeFade(map, foreign.ring);
+        const content = el('g', { id: CONTENT_ID });
+        borderLayer = el('g', { class: 'borders' });
+        drawBorders();
+        content.append(
+            foreignLayer(foreign.cells),
+            provinceLayer,
+            waveLayer,
+            borderLayer,
+            iconLayer,
+            overlayLayer,
+            markerLayer,
+            targetLayer,
+            effectLayer,
+            unitLayer,
+            fade.overlay,
+        );
+        fade.defs.append(hatching(), wavePattern());
+        svg.replaceChildren(fade.defs, content);
         onSelect?.(null);
     }
 
@@ -197,11 +285,12 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         for (const path of paths.values()) path.classList.remove('flash-captured', 'flash-held');
     }
 
-    /** Select a province and make it pulse for a moment, to find it on the map. */
+    /** Select a province and make it pulse for a moment, to find it on the map (scrolled into view when zoomed). */
     function focus(id) {
         select(id);
         const path = paths.get(id);
         if (!path) return;
+        frame.reveal(map.provinces[id].center);
         clearTimeout(focusTimer);
         path.classList.remove('focus-pulse');
         void path.getBBox(); // restart the animation
@@ -213,6 +302,30 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     function recolor(newMap) {
         map = newMap;
         for (const p of map.provinces) paths.get(p.id).setAttribute('fill', fillFor(p));
+        // A province changing hands changes which borders are internal
+        drawBorders();
+    }
+
+    /**
+     * Province borders, drawn once each (not as outlines of the provinces):
+     * oxblood front lines between factions, blue-grey coasts, a dash-dot
+     * frontier, grey dots inside a faction, none between seas.
+     */
+    function drawBorders() {
+        const lines = borderLines(map, outlinesById);
+        // One element per border (not one long path): the browser skips
+        // those out of view when zoomed in, which keeps panning smooth.
+        // Front lines and coasts get a soft glow under them (a wider,
+        // transparent copy: no blur filter, which would slow panning).
+        const glowing = new Set(['faction', 'coast']);
+        borderLayer.replaceChildren(
+            ...['internal', 'coast', 'frontier', 'solid', 'faction'].flatMap((kind) =>
+                lines[kind].flatMap((d) => [
+                    ...(glowing.has(kind) ? [el('path', { class: `border-${kind}-glow`, d })] : []),
+                    el('path', { class: `border-${kind}`, d }),
+                ]),
+            ),
+        );
     }
 
     /** Switch between political (owners) and terrain colouring. */
@@ -234,6 +347,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         const path = paths.get(id);
         path.classList.add('selected');
         path.parentNode.append(path); // bring to front so the outline is fully visible
+        // A range's mountains stay on top of it
+        if (mountainsOf.has(path)) path.parentNode.append(mountainsOf.get(path));
         for (const n of province.neighbours) paths.get(n).classList.add('neighbour');
         onSelect?.(province);
     }
@@ -252,6 +367,513 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             return selectedId;
         },
     };
+}
+
+/** Share of paper blended into the provinces' colours, so borders read on them. */
+const PALE = 0.3;
+const PAPER = [0xe9, 0xdc, 0xbc];
+
+/**
+ * A province colour: a faded wash of ink (fadedInk), paler still, as if
+ * the ink had soaked into the paper.
+ * @param {string} hex
+ */
+export function paleInk(hex) {
+    const ink = fadedInk(hex);
+    return `#${[1, 3, 5]
+        .map((i, c) =>
+            Math.round(parseInt(ink.slice(i, i + 2), 16) * (1 - PALE) + PAPER[c] * PALE)
+                .toString(16)
+                .padStart(2, '0'),
+        )
+        .join('')}`;
+}
+
+/** Faded colours already worked out (a few per map). */
+const faded = new Map();
+
+/**
+ * A colour as a faded wash of ink: the CSS filter
+ * sepia(0.45) saturate(0.6) brightness(0.98), worked out once per colour
+ * (a filter on the whole map would be redrawn at every frame of a pan).
+ * @param {string} hex Like '#8fb3d3'.
+ * @returns {string}
+ */
+export function fadedInk(hex) {
+    if (faded.has(hex)) return faded.get(hex);
+    let [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    // Matrices of the Filter Effects spec, in sRGB like the browsers
+    const s = 1 - 0.45;
+    [r, g, b] = [
+        (0.393 + 0.607 * s) * r + (0.769 - 0.769 * s) * g + (0.189 - 0.189 * s) * b,
+        (0.349 - 0.349 * s) * r + (0.686 + 0.314 * s) * g + (0.168 - 0.168 * s) * b,
+        (0.272 - 0.272 * s) * r + (0.534 - 0.534 * s) * g + (0.131 + 0.869 * s) * b,
+    ];
+    const t = 0.6;
+    [r, g, b] = [
+        (0.213 + 0.787 * t) * r + (0.715 - 0.715 * t) * g + (0.072 - 0.072 * t) * b,
+        (0.213 - 0.213 * t) * r + (0.715 + 0.285 * t) * g + (0.072 - 0.072 * t) * b,
+        (0.213 - 0.213 * t) * r + (0.715 - 0.715 * t) * g + (0.072 + 0.928 * t) * b,
+    ];
+    const out = `#${[r, g, b]
+        .map((v) =>
+            Math.round(Math.min(1, Math.max(0, v * 0.98)) * 255)
+                .toString(16)
+                .padStart(2, '0'),
+        )
+        .join('')}`;
+    faded.set(hex, out);
+    return out;
+}
+
+/**
+ * Foreign lands: neutral land hatched like foreign territory on old maps,
+ * or sea where the map's edge is sea. Not clickable (clicks on them reach
+ * the map as clicks on nothing).
+ * @param {import('/engine/foreign.js').ForeignCell[]} cells
+ */
+function foreignLayer(cells) {
+    const layer = el('g', { class: 'foreign' });
+    const land = fadedInk(FOREIGN_LAND);
+    for (const c of cells) {
+        const d = `M${c.polygon.map((pt) => pt.map((n) => n.toFixed(1)).join(',')).join('L')}Z`;
+        layer.append(el('path', { class: c.sea ? 'foreign-sea' : 'foreign-land', d, fill: c.sea ? SEA : land }));
+        layer.append(c.sea ? waveTexture(d) : el('path', { class: 'foreign-hatch', d, fill: `url(#${CONTENT_ID}-hatch)` }));
+    }
+    return layer;
+}
+
+/** A sea's wave texture: its outline filled with the wave pattern. */
+function waveTexture(d) {
+    return el('path', { class: 'wave-texture', d, fill: `url(#${CONTENT_ID}-waves)` });
+}
+
+/**
+ * Evenly spaced little waves, in staggered rows, for the seas. In map units
+ * (userSpaceOnUse), so the texture runs on from one sea to the next.
+ */
+function wavePattern() {
+    const pattern = el('pattern', { id: `${CONTENT_ID}-waves`, width: 40, height: 24, patternUnits: 'userSpaceOnUse' });
+    const wave = (x, y) => `M${x},${y}q3,-3 6,0t6,0t6,0`;
+    pattern.append(el('path', { class: 'wave', d: `${wave(2, 8)}${wave(22, 20)}` }));
+    return pattern;
+}
+
+/**
+ * The borders between provinces, each once, as lists of path data (one per
+ * border), by kind: `internal` (two provinces of the same faction),
+ * `faction` (between factions: the front lines), `coast` (land and sea),
+ * `frontier` (the country's edge, with the foreign lands) and `solid`
+ * (anything else). Where water meets water (two seas, or a sea at the
+ * edge) there is no line. Mountain
+ * ranges are not cells: they lie over borders and are left out.
+ * @param {import('/engine/mapgen.js').GameMap} map
+ * @param {Map<number, [number, number][]>} outlines Outlines as drawn.
+ */
+export function borderLines(map, outlines) {
+    const key = (a, b) => {
+        const [ka, kb] = [`${a[0]},${a[1]}`, `${b[0]},${b[1]}`];
+        return ka < kb ? `${ka}|${kb}` : `${kb}|${ka}`;
+    };
+    const cells = map.provinces.filter((p) => p.terrain !== 'range' && outlines.has(p.id));
+    const sides = new Map();
+    for (const p of cells) {
+        const s = outlines.get(p.id);
+        for (let i = 0; i < s.length; i++) {
+            const k = key(s[i], s[(i + 1) % s.length]);
+            if (!sides.has(k)) sides.set(k, []);
+            sides.get(k).push(p.id);
+        }
+    }
+    const kindOf = (a, b) => {
+        const pa = map.provinces[a];
+        const isSea = (p) => p.terrain === 'sea';
+        // Water meets water (here or beyond the edge): no line
+        if (b === -1) return isSea(pa) ? null : 'frontier';
+        const pb = map.provinces[b];
+        if (isSea(pa) && isSea(pb)) return null;
+        if (isSea(pa) !== isSea(pb)) return 'coast';
+        if (pa.owner >= 0 && pa.owner === pb.owner) return 'internal';
+        if (pa.owner >= 0 && pb.owner >= 0) return 'faction';
+        return 'solid';
+    };
+    const out = { internal: [], coast: [], faction: [], frontier: [], solid: [] };
+    for (const p of cells) {
+        const s = outlines.get(p.id);
+        const n = s.length;
+        const other = (i) => sides.get(key(s[i], s[(i + 1) % n])).find((id) => id !== p.id) ?? -1;
+        // Runs of segments along the same neighbour, drawn by the province
+        // with the lower id (or alone, on the outer edge)
+        const start = [...Array(n).keys()].find((i) => other(i) !== other((i - 1 + n) % n)) ?? 0;
+        let run = null;
+        const flush = () => {
+            const kind = run && (run.with === -1 || run.with > p.id) ? kindOf(p.id, run.with) : null;
+            if (kind) out[kind].push(`M${run.pts.join('L')}`);
+            run = null;
+        };
+        for (let j = 0; j < n; j++) {
+            const i = (start + j) % n;
+            const w = other(i);
+            if (!run || run.with !== w) {
+                flush();
+                run = { with: w, pts: [s[i].join(',')] };
+            }
+            run.pts.push(s[(i + 1) % n].join(','));
+        }
+        flush();
+    }
+    return out;
+}
+
+/**
+ * Spots for icons inside a polygon: a jittered grid, the biggest (deepest
+ * inside) first, each kept only if it has room; sorted top to bottom so
+ * they can be drawn back to front.
+ * @param {[number, number][]} poly
+ * @param {import('/engine/rng.js').Rng} rng
+ * @param {{ step: number, minDepth: number, size: (depth: number) => number, room: number }} o
+ * @returns {{ p: [number, number], size: number, depth: number }[]}
+ */
+function scatter(poly, rng, { step, minDepth, size, room }) {
+    const xs = poly.map((q) => q[0]);
+    const ys = poly.map((q) => q[1]);
+    const inside = ([x, y]) => {
+        let isIn = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const [xi, yi] = poly[i];
+            const [xj, yj] = poly[j];
+            if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) isIn = !isIn;
+        }
+        return isIn;
+    };
+    const depthOf = ([x, y]) => Math.min(...poly.map(([px, py]) => Math.hypot(px - x, py - y)));
+    const candidates = [];
+    const jitter = step * 0.4;
+    for (let y = Math.min(...ys); y < Math.max(...ys); y += step)
+        for (let x = Math.min(...xs); x < Math.max(...xs); x += step) {
+            const p = [x + rng.range(-jitter, jitter), y + rng.range(-jitter, jitter)];
+            if (!inside(p)) continue;
+            const depth = depthOf(p);
+            if (depth > minDepth) candidates.push({ p, depth, size: size(depth) });
+        }
+    candidates.sort((a, b) => b.size - a.size);
+    const kept = [];
+    for (const c of candidates)
+        if (kept.every((k) => Math.hypot(k.p[0] - c.p[0], k.p[1] - c.p[1]) > (k.size + c.size) * room)) kept.push(c);
+    return kept.sort((a, b) => a.p[1] - b.p[1]);
+}
+
+/* Hand-drawn icons, as path data (strokes only: they are colourless).
+   x, y: where the icon stands (its base); s: its size. */
+const fx = (n) => n.toFixed(1);
+const ICONS = {
+    /** A round, wobbly crown on a short trunk. */
+    tree(x, y, s, rng) {
+        const r = s * 0.42;
+        const cy = y - s * 0.45;
+        const n = 7;
+        const pts = Array.from({ length: n }, (_, i) => {
+            const a = (i / n) * Math.PI * 2 + rng.range(-0.2, 0.2);
+            const rr = r * rng.range(0.85, 1.1);
+            return [x + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.92];
+        });
+        let d = `M${fx(x)},${fx(y + s * 0.15)}L${fx(x)},${fx(cy + r * 0.6)}M${fx(pts[0][0])},${fx(pts[0][1])}`;
+        for (let i = 1; i <= n; i++) {
+            const [ax, ay] = pts[i - 1];
+            const [bx, by] = pts[i % n];
+            d += `Q${fx((ax + bx) / 2 + ((ax + bx) / 2 - x) * 0.25)},${fx((ay + by) / 2 + ((ay + by) / 2 - cy) * 0.25)} ${fx(bx)},${fx(by)}`;
+        }
+        return `${d}Z`;
+    },
+    /** An oak: a wide crown of three lobes on a short trunk. */
+    oak(x, y, s, rng) {
+        const r = s * 0.26;
+        const cy = y - s * 0.5;
+        const lobes = [
+            [x - r * 1.05, cy + r * 0.25],
+            [x, cy - r * 0.45],
+            [x + r * 1.05, cy + r * 0.25],
+        ].map(([lx, ly]) => [lx + rng.range(-0.1, 0.1) * r, ly + rng.range(-0.1, 0.1) * r]);
+        let d = `M${fx(x)},${fx(y + s * 0.15)}L${fx(x)},${fx(cy + r * 0.8)}`;
+        // Each lobe as a bump of the crown's outline, left to right, then a flat-ish base
+        d += `M${fx(lobes[0][0] - r)},${fx(lobes[0][1] + r * 0.3)}`;
+        for (const [lx, ly] of lobes) d += `Q${fx(lx)},${fx(ly - r * 1.6)} ${fx(lx + r)},${fx(ly)}`;
+        d += `Q${fx(x)},${fx(cy + r * 1.4)} ${fx(lobes[0][0] - r)},${fx(lobes[0][1] + r * 0.3)}Z`;
+        return d;
+    },
+    /** A poplar: a tall, narrow crown. */
+    poplar(x, y, s, rng) {
+        const w = s * rng.range(0.18, 0.22);
+        const top = y - s * 1.1;
+        const bottom = y - s * 0.15;
+        return (
+            `M${fx(x)},${fx(y + s * 0.12)}L${fx(x)},${fx(bottom)}` +
+            `M${fx(x)},${fx(bottom)}Q${fx(x - w * 2)},${fx((top + bottom) / 2)} ${fx(x)},${fx(top)}` +
+            `Q${fx(x + w * 2)},${fx((top + bottom) / 2)} ${fx(x)},${fx(bottom)}Z`
+        );
+    },
+    /** A pine: an umbrella crown on a tall, slightly bent trunk. */
+    pine(x, y, s, rng) {
+        const w = s * rng.range(0.38, 0.45);
+        const cy = y - s * 0.75;
+        const bend = rng.range(-0.08, 0.08) * s;
+        return (
+            `M${fx(x)},${fx(y + s * 0.12)}Q${fx(x + bend)},${fx(y - s * 0.35)} ${fx(x + bend * 0.5)},${fx(cy)}` +
+            `M${fx(x + bend * 0.5 - w)},${fx(cy)}Q${fx(x + bend * 0.5)},${fx(cy - s * 0.45)} ${fx(x + bend * 0.5 + w)},${fx(cy)}Z`
+        );
+    },
+    /** A spruce: two tiers of a pointed crown on a trunk. */
+    spruce(x, y, s, rng) {
+        const w = s * rng.range(0.28, 0.36);
+        const top = y - s;
+        return (
+            `M${fx(x)},${fx(y + s * 0.12)}L${fx(x)},${fx(y - s * 0.15)}` +
+            `M${fx(x - w)},${fx(y - s * 0.15)}L${fx(x)},${fx(top + s * 0.35)}L${fx(x + w)},${fx(y - s * 0.15)}Z` +
+            `M${fx(x - w * 0.75)},${fx(top + s * 0.5)}L${fx(x)},${fx(top)}L${fx(x + w * 0.75)},${fx(top + s * 0.5)}`
+        );
+    },
+    /** A mountain: an irregular peak with shading strokes down its right side. */
+    mountain(x, y, s, rng) {
+        const w = s * rng.range(0.75, 0.95);
+        const wob = () => rng.range(-0.08, 0.08) * s;
+        const peak = [x + rng.range(-0.15, 0.15) * w, y - s];
+        const shoulder = rng.next() < 0.5 ? [[x - w * 0.45 + wob(), y - s * 0.55 + wob()]] : [];
+        const outline = [[x - w + wob(), y], ...shoulder, peak, [x + w + wob(), y]];
+        let d = `M${outline.map((q) => `${fx(q[0])},${fx(q[1])}`).join('L')}`;
+        const strokes = s > 9 ? 3 : 2;
+        for (let k = 1; k <= strokes; k++) {
+            const t = k / (strokes + 1);
+            const top = [peak[0] + (x + w - peak[0]) * t, peak[1] + (y - peak[1]) * t];
+            d += `M${fx(top[0])},${fx(top[1])}L${fx(top[0] - w * 0.25)},${fx(Math.min(y, top[1] + s * 0.35))}`;
+        }
+        return d;
+    },
+    /** A hill: a rounded hump with a few short shading strokes. */
+    hill(x, y, s, rng) {
+        const w = s * rng.range(0.8, 1.1);
+        const h = s * rng.range(0.45, 0.6);
+        let d = `M${fx(x - w)},${fx(y)}Q${fx(x - w * 0.1)},${fx(y - h * 2)} ${fx(x + w)},${fx(y)}`;
+        for (let k = 0; k < 3; k++) {
+            const sx = x + w * (0.15 + k * 0.22);
+            d += `M${fx(sx)},${fx(y - h * (0.75 - k * 0.2))}l${fx(-w * 0.12)},${fx(h * 0.35)}`;
+        }
+        return d;
+    },
+    /** Grass: three short blades, fanned. */
+    grass(x, y, s) {
+        return `M${fx(x)},${fx(y)}l${fx(-s * 0.3)},${fx(-s * 0.8)}M${fx(x)},${fx(y)}l0,${fx(-s)}M${fx(x)},${fx(y)}l${fx(s * 0.3)},${fx(-s * 0.8)}`;
+    },
+};
+
+/** Which icons a terrain gets, how dense and how big. */
+const TERRAIN_ICONS = {
+    // Species in small packs: each tree takes the species of the nearest pack
+    forest: { step: 5, minDepth: 5, size: [6, 8.5], room: 0.62, pick: (rng, at, packs) => packs(at) },
+    mountains: { step: 8, minDepth: 6, size: [6, 9], room: 0.8, pick: (rng) => (rng.next() < 0.6 ? 'mountain' : 'spruce') },
+    // A few simple trees among the hills
+    hills: { step: 9, minDepth: 6, size: [6, 9.5], room: 0.95, pick: (rng) => (rng.next() < 0.17 ? 'tree' : 'hill') },
+};
+/**
+ * A few small decorations on the other land provinces, here and there
+ * (`keep`: share of the spots used; more grass on plains), drawn faint.
+ * Grass blades are all one size, smaller than the smallest tree.
+ */
+const DECORATION = {
+    default: { step: 13, minDepth: 6, size: [5.5, 7], room: 1.8, keep: 0.35, grass: 0.6 },
+    plains: { step: 10, minDepth: 5, size: [5.5, 7], room: 1.5, keep: 0.6, grass: 0.8 },
+    faint: 0.6,
+    grassSize: 3.6,
+};
+
+/**
+ * Tree species by latitude: conifers in the cold north (top of the map),
+ * broadleaf in the south, mixed in between. Weights per species, north
+ * then south; the mix shifts gradually down the map.
+ */
+const SPECIES_BY_LATITUDE = {
+    spruce: [0.45, 0.03],
+    pine: [0.35, 0.07],
+    tree: [0.1, 0.35],
+    poplar: [0.05, 0.2],
+    oak: [0.05, 0.35],
+};
+
+/** A tree species for a point at height `y` on a map `height` high. */
+function speciesAt(y, height, rng) {
+    const t = Math.min(1, Math.max(0, y / height));
+    const weights = Object.entries(SPECIES_BY_LATITUDE).map(([s, [north, south]]) => [s, north + (south - north) * t]);
+    let r = rng.next() * weights.reduce((sum, [, w]) => sum + w, 0);
+    for (const [s, w] of weights) if ((r -= w) <= 0) return s;
+    return weights.at(-1)[0];
+}
+
+/** Size of a pack of trees of one species (map units across). */
+const PACK = 30;
+
+/**
+ * Packs of tree species for a province: a few centres, about one per
+ * PACK × PACK, each with a species of its latitude (speciesAt); a tree
+ * takes the species of the nearest centre, so species grow in small groups.
+ * @returns {(at: [number, number]) => string} The species at a point.
+ */
+function treePacks(poly, rng, height) {
+    const xs = poly.map((q) => q[0]);
+    const ys = poly.map((q) => q[1]);
+    const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const count = Math.max(2, Math.round(((x1 - x0) * (y1 - y0)) / PACK ** 2));
+    const centres = Array.from({ length: count }, () => {
+        const at = [rng.range(x0, x1), rng.range(y0, y1)];
+        return { at, species: speciesAt(at[1], height, rng) };
+    });
+    return ([x, y]) => {
+        let best = centres[0];
+        let bestD = Infinity;
+        for (const c of centres) {
+            const d = Math.hypot(c.at[0] - x, c.at[1] - y);
+            if (d < bestD) [best, bestD] = [c, d];
+        }
+        return best.species;
+    };
+}
+
+/**
+ * Hand-drawn icons over a land province, by terrain: trees on forests,
+ * small mountains and spruces on mountains, hills on hills; elsewhere a
+ * few faint decorations (grass, a tree, a hill), more grass on plains.
+ * Sizes are random within a range. Colourless (ink strokes only), two paths
+ * per province: few elements, cheap to pan. Seeded: a province always looks
+ * the same.
+ * @param {import('/engine/mapgen.js').Province} p
+ * @param {[number, number][]} poly Outline as drawn.
+ * @param {import('/engine/mapgen.js').GameMap} map
+ * @returns {SVGGElement|null}
+ */
+function terrainIcons(p, poly, map) {
+    if (p.terrain === 'sea' || p.terrain === 'range') return null;
+    const rng = createRng(`${map.seed}:icons:${p.id}`);
+    // A lone tree (on hills, among decorations): a species of its latitude
+    const latitude = (kind, y) => (kind === 'tree' ? speciesAt(y, map.height, rng) : kind);
+    // Two paths: the terrain's own icons, and the faint decorations
+    let main = '';
+    let deco = '';
+    // Random sizes within the range, wherever the icon is
+    const place = ({ step, minDepth, size: [min, max], room }) =>
+        scatter(poly, rng, { step, minDepth, room, size: () => rng.range(min, max) });
+
+    const own = TERRAIN_ICONS[p.terrain];
+    if (own) {
+        const packs = treePacks(poly, rng, map.height);
+        for (const {
+            p: [x, y],
+            size,
+        } of place(own))
+            main += ICONS[latitude(own.pick(rng, [x, y], packs), y)](x, y, size, rng);
+    } else {
+        const o = DECORATION[p.terrain] ?? DECORATION.default;
+        for (const {
+            p: [x, y],
+            size,
+        } of place(o)) {
+            if (rng.next() > o.keep) continue;
+            const r = rng.next();
+            if (r < o.grass) deco += ICONS.grass(x, y, DECORATION.grassSize, rng);
+            else deco += ICONS[latitude(r < o.grass + (1 - o.grass) * 0.65 ? 'tree' : 'hill', y)](x, y, size, rng);
+        }
+    }
+    if (!main && !deco) return null;
+    const group = el('g', { class: 'terrain-icons' });
+    if (main) group.append(el('path', { class: 'icon', d: main }));
+    if (deco) group.append(el('path', { class: 'icon', d: deco, opacity: DECORATION.faint }));
+    return group;
+}
+
+/**
+ * Hand-drawn mountains scattered over a range: bigger in its middle,
+ * smaller near its edges, each a slightly irregular peak with a few shading
+ * strokes on its right side, drawn back to front. Seeded: a range always
+ * looks the same.
+ * @param {import('/engine/mapgen.js').Province} range
+ * @param {string} seed Map seed.
+ */
+function mountainIcons(range, seed) {
+    const rng = createRng(`${seed}:mountains:${range.id}`);
+    const kept = scatter(range.polygon, rng, {
+        step: 5,
+        minDepth: 2.5,
+        size: (d) => Math.min(15, Math.max(5, d * 1.4)) * rng.range(0.8, 1.2),
+        room: 0.42,
+    });
+
+    const group = el('g', { class: 'mountains' });
+    const f = (n) => n.toFixed(1);
+    for (const { p, size } of kept) {
+        const [x, y] = p;
+        const h = size;
+        const w = h * rng.range(0.75, 0.95);
+        const base = y + h * 0.4;
+        const wob = () => rng.range(-0.08, 0.08) * h;
+        const peak = [x + rng.range(-0.15, 0.15) * w, base - h];
+        // A shoulder on one side, for a less regular peak
+        const shoulder = rng.next() < 0.5 ? [x - w * 0.45 + wob(), base - h * 0.55 + wob()] : null;
+        const outline = [[x - w + wob(), base], ...(shoulder ? [shoulder] : []), peak, [x + w + wob(), base]];
+        let d = `M${outline.map((q) => `${f(q[0])},${f(q[1])}`).join('L')}`;
+        // Shading strokes down the right slope
+        const strokes = h > 9 ? 3 : 2;
+        for (let s = 1; s <= strokes; s++) {
+            const t = s / (strokes + 1);
+            const top = [peak[0] + (x + w - peak[0]) * t, peak[1] + (base - peak[1]) * t];
+            d += `M${f(top[0])},${f(top[1])}L${f(top[0] - w * 0.25)},${f(Math.min(base, top[1] + h * 0.35))}`;
+        }
+        group.append(el('path', { class: 'mountain', d }));
+    }
+    return group;
+}
+
+/** Fine diagonal ink lines, for foreign land. */
+function hatching() {
+    const pattern = el('pattern', {
+        id: `${CONTENT_ID}-hatch`,
+        width: 7,
+        height: 7,
+        patternUnits: 'userSpaceOnUse',
+        patternTransform: 'rotate(45)',
+    });
+    pattern.append(el('line', { x1: 0, y1: 0, x2: 0, y2: 7, class: 'hatch-line' }));
+    return pattern;
+}
+
+/**
+ * The outer edge of the foreign lands fades into the paper: strips of
+ * paper colour along each edge, opaque at the edge and clear `fade` map
+ * units in (gradients, cheap to redraw while panning; clicks go through).
+ * @param {{ width: number, height: number }} map
+ * @param {number} ring Width of the foreign lands around the map.
+ * @returns {{ defs: SVGDefsElement, overlay: SVGGElement }}
+ */
+function edgeFade({ width, height }, ring) {
+    const fade = Math.round(ring * EDGE_FADE_SHARE);
+    const [left, top, right, bottom] = [-ring, -ring, width + ring, height + ring];
+    const [w, h] = [right - left, bottom - top];
+    const defs = el('defs');
+    const overlay = el('g', { class: 'edge-fade' });
+    const sides = [
+        // id, gradient direction (x1 y1 x2 y2), strip
+        ['top', [0, 0, 0, 1], { x: left, y: top, width: w, height: fade }],
+        ['bottom', [0, 1, 0, 0], { x: left, y: bottom - fade, width: w, height: fade }],
+        ['left', [0, 0, 1, 0], { x: left, y: top, width: fade, height: h }],
+        ['right', [1, 0, 0, 0], { x: right - fade, y: top, width: fade, height: h }],
+    ];
+    for (const [side, [x1, y1, x2, y2], rect] of sides) {
+        const id = `${CONTENT_ID}-fade-${side}`;
+        const gradient = el('linearGradient', { id, x1, y1, x2, y2 });
+        // The colour of the blank paper (--sheet of .map); eased, most of
+        // the fade happens near the edge
+        const stop = (offset, opacity) => el('stop', { offset, 'stop-opacity': opacity, style: 'stop-color: var(--sheet)' });
+        gradient.append(stop(0, 1), stop(0.45, 0.55), stop(1, 0));
+        defs.append(gradient);
+        overlay.append(el('rect', { ...rect, fill: `url(#${id})` }));
+    }
+    return { defs, overlay };
 }
 
 /** Create an SVG element with attributes. */
