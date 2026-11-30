@@ -8,16 +8,20 @@
  * and from the others. Each town and village has a name.
  *
  * Links, in three classes (as on an atlas): highways (red) join the
- * capitals; medium roads (doubled lines) bring the towns into that network;
- * small roads (thin lines) bring in the villages. Each class is a minimum
- * spanning tree of Delaunay neighbours, over places not yet connected.
+ * capitals; medium roads (two thin lines) bring the towns into that
+ * network; small roads (a thin line) bring in the villages. Each class
+ * first links its places into one network (Delaunay neighbours, shortest
+ * first, skipping places already connected), then adds the links that
+ * save a long detour (loops), as real networks have.
  *
  * Routes: each link follows the cheapest way over the land (A* on a grid):
  * plains are easy, forests and hills less so, mountains hard; seas, ranges
- * and foreign land are impassable. So roads wind around mountains and keep
- * off ranges. A link is dropped when there is no way, or only a long
- * detour (around a sea). Roads never cross: a new road that reaches one
- * already built stops there (a junction) and joins its network.
+ * and foreign land are impassable; existing roads are cheaper, so new
+ * links follow them (one road serves several places, with junctions and
+ * crossroads, rather than parallel roads). Only the new stretches are
+ * drawn. They are straightened where the land allows (no snaking), then
+ * smoothed, with a slight hand-drawn jitter. A link is dropped when there
+ * is no way, or only a long detour (around a sea).
  */
 
 import { Delaunay } from 'd3-delaunay';
@@ -33,6 +37,18 @@ const COST = { plains: 1, city: 1, forest: 1.7, hills: 2.2, mountains: 5 };
 const MAX_DETOUR = 2.2;
 /** Highways join capitals across the country: longer detours allowed. */
 const MAX_DETOUR_HIGHWAY = 3;
+/** Routing cost of a cell an existing road already crosses (× its terrain's). */
+const ROAD_REUSE = 0.45;
+/**
+ * Loops: a link is added between two neighbours already connected when the
+ * way by road is more than `factor` times the straight distance, for
+ * neighbours at most `reach` apart (map units).
+ */
+const LOOPS = { highway: { factor: 1.6, reach: Infinity }, medium: { factor: 2, reach: 170 }, small: { factor: 2.4, reach: 75 } };
+/** Straightening: a straight stretch may cost this much more than the route it replaces. */
+const STRAIGHT_SLACK = 1.12;
+/** Hand-drawn jitter: largest sideways offset (map units). */
+const JITTER = 0.9;
 
 /**
  * @typedef {{ at: [number, number], kind: 'capital'|'town'|'village', province: number, name: string }} Settlement
@@ -74,71 +90,116 @@ export function settlementsOf(map) {
         return out.sort((x, y) => x.length - y.length);
     };
     // The network so far: which road is on each grid cell, and which
-    // places are connected (each road's network is that of its first place)
+    // places are connected
     const onCell = new Int32Array(grid.nx * grid.ny).fill(-1);
     const all = new UnionFind(settlements.length);
     const roads = [];
+    /** A place of each network (to join networks a road runs into). */
     const roadNode = [];
+    const cellOf = ([x, y]) => Math.floor(y / CELL) * grid.nx + Math.floor(x / CELL);
     const cellCentre = (k) => [((k % grid.nx) + 0.5) * CELL, (Math.floor(k / grid.nx) + 0.5) * CELL];
     /** The point of a road nearest to a point (to join it exactly). */
     const nearestOn = (r, [x, y]) =>
         roads[r].points.reduce((best, q) => (Math.hypot(q[0] - x, q[1] - y) < Math.hypot(best[0] - x, best[1] - y) ? q : best));
+    /**
+     * The road a step of a route runs on, or next to (within one cell: a
+     * route alongside a road joins it rather than running beside it).
+     */
+    const roadOnStep = (k1) => {
+        if (onCell[k1] >= 0) return onCell[k1];
+        const [x, y] = [k1 % grid.nx, Math.floor(k1 / grid.nx)];
+        for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+                const [x2, y2] = [x + dx, y + dy];
+                if (x2 < 0 || y2 < 0 || x2 >= grid.nx || y2 >= grid.ny) continue;
+                const r = onCell[y2 * grid.nx + x2];
+                if (r >= 0) return r;
+            }
+        return -1;
+    };
 
     /**
-     * Build a road from settlement i towards j. It stops at the first road
-     * it meets (joining that network), or starts again from a road of its
-     * own network that it runs into; so roads never cross.
+     * Link settlements i and j: route between them (following existing
+     * roads where it pays), then draw the stretches no road covers yet,
+     * each from its end (a place, or a junction on a road) to the next.
      */
     const build = (i, j, kind, maxDetour) => {
         const [a, b] = [settlements[i].at, settlements[j].at];
         const straight = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        const cells = route(grid, a, b);
+        const cells = route(grid, a, b, onCell);
         if (!cells || cells.length * CELL * 0.85 > straight * maxDetour + 4 * CELL) return false;
-        let from = { at: a, index: 0, node: i };
-        let to = { at: b, index: cells.length - 1, node: j };
-        const roadAt = (k) => onCell[k];
-        for (let c = 1; c < cells.length - 1; c++) {
-            // (a diagonal step between two cells of the same road crosses it)
-            const [x0, y0, x1, y1] = [
-                cells[c - 1] % grid.nx,
-                Math.floor(cells[c - 1] / grid.nx),
-                cells[c] % grid.nx,
-                Math.floor(cells[c] / grid.nx),
-            ];
-            let r = roadAt(cells[c]);
-            if (r < 0 && x0 !== x1 && y0 !== y1) {
-                const [k1, k2] = [y0 * grid.nx + x1, y1 * grid.nx + x0];
-                if (roadAt(k1) >= 0 && roadAt(k1) === roadAt(k2)) r = roadAt(k1);
+        let start = null; // { at, index } of the stretch being followed
+        let lastRoad = -1; // the road the route was last on (or beside)
+        const finish = (endAt, endIndex) => {
+            const piece = cells.slice(start.index, endIndex + 1);
+            // (a stretch from a place to a road right by it may be nothing)
+            const line = straighten(piece, start.at, endAt, grid, onCell);
+            const length = line.reduce((sum, q, n) => sum + (n ? Math.hypot(q[0] - line[n - 1][0], q[1] - line[n - 1][1]) : 0), 0);
+            if (length >= 2) {
+                const rng = createRng(`${map.seed}:road:${roads.length}`);
+                const points = jitter(smoothRoute(line), rng);
+                const id = roads.length;
+                roads.push({ points, kind });
+                roadNode.push(i);
+                for (const k of piece) if (onCell[k] < 0) onCell[k] = id;
             }
-            if (r < 0) continue;
-            const network = all.root(roadNode[r]);
-            if (network === all.root(i)) {
-                // Our own network: start from here instead
-                from = { at: nearestOn(r, cellCentre(cells[c])), index: c, node: roadNode[r] };
+            start = null;
+        };
+        for (let c = 0; c < cells.length; c++) {
+            const r = c === 0 ? -1 : roadOnStep(cells[c]);
+            if (r >= 0) {
+                lastRoad = r;
+                all.join(i, roadNode[r]);
+                // A stretch reaches a road: a junction
+                if (start) finish(nearestOn(r, cellCentre(cells[c])), c);
                 continue;
             }
-            // Another road: a junction, the road ends here
-            to = { at: nearestOn(r, cellCentre(cells[c])), index: c, node: roadNode[r] };
-            break;
+            if (!start) {
+                // Setting off, or leaving a road: a junction on it
+                start = c === 0 ? { at: a, index: 0 } : { at: nearestOn(lastRoad, cellCentre(cells[c - 1])), index: c - 1 };
+            }
         }
-        if (to.index - from.index < 1) {
-            all.join(from.node, to.node);
-            return true;
-        }
-        const piece = cells.slice(from.index, to.index + 1);
-        const points = smoothRoute(piece, from.at, to.at, grid.nx);
-        const id = roads.length;
-        roads.push({ points, kind });
-        roadNode.push(from.node);
-        for (const k of piece) if (onCell[k] < 0) onCell[k] = id;
-        all.join(from.node, to.node);
+        if (start) finish(b, cells.length - 1);
+        all.join(i, j);
         return true;
     };
-    /** A class of roads: a spanning tree over `nodes` (settlement indices), skipping places already connected. */
+
+    /** Length of the way by road between two places, or Infinity beyond `limit`. */
+    const roadDistance = (i, j, limit) => {
+        const [from, to] = [cellOf(settlements[i].at), cellOf(settlements[j].at)];
+        const dist = new Map([[from, 0]]);
+        const open = new Heap();
+        open.push(from, 0);
+        while (open.size) {
+            const k = open.pop();
+            const d = dist.get(k);
+            if (k === to) return d;
+            if (d > limit) break;
+            const [x, y] = [k % grid.nx, Math.floor(k / grid.nx)];
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dx = -1; dx <= 1; dx++) {
+                    const [x2, y2] = [x + dx, y + dy];
+                    if ((!dx && !dy) || x2 < 0 || y2 < 0 || x2 >= grid.nx || y2 >= grid.ny) continue;
+                    const n = y2 * grid.nx + x2;
+                    if (onCell[n] < 0 && n !== to) continue;
+                    const nd = d + Math.hypot(dx, dy) * CELL;
+                    if (nd < (dist.get(n) ?? Infinity)) {
+                        dist.set(n, nd);
+                        open.push(n, nd);
+                    }
+                }
+        }
+        return Infinity;
+    };
+
+    /** A class of roads over `nodes` (settlement indices): connect them, then add loops. */
     const network = (nodes, kind, maxDetour) => {
-        for (const l of candidates(nodes.map((i) => settlements[i]))) {
-            const [i, j] = [nodes[l.i], nodes[l.j]];
-            if (!all.same(i, j)) build(i, j, kind, maxDetour);
+        const links = candidates(nodes.map((i) => settlements[i])).map((l) => ({ ...l, i: nodes[l.i], j: nodes[l.j] }));
+        for (const { i, j } of links) if (!all.same(i, j)) build(i, j, kind, maxDetour);
+        const { factor, reach } = LOOPS[kind];
+        for (const { i, j, length } of links) {
+            if (length > reach) continue;
+            if (roadDistance(i, j, length * factor) > length * factor) build(i, j, kind, maxDetour);
         }
     };
     const indices = (pred) => settlements.flatMap((s, i) => (pred(s) ? [i] : []));
@@ -228,18 +289,20 @@ function costGrid(map) {
 }
 
 /**
- * The cheapest route between two points over the grid (A*, 8 directions).
+ * The cheapest route between two points over the grid (A*, 8 directions),
+ * cells with a road (`onCell`) being cheaper.
  * @returns {number[]|null} Its cells, from a to b.
  */
-function route(grid, a, b) {
-    const { nx, ny, cost } = grid;
+function route(grid, a, b, onCell) {
+    const { nx, ny } = grid;
+    const cost = (k) => (onCell[k] >= 0 ? grid.cost[k] * ROAD_REUSE : grid.cost[k]);
     const cellOf = ([x, y]) =>
         Math.min(ny - 1, Math.max(0, Math.floor(y / CELL))) * nx + Math.min(nx - 1, Math.max(0, Math.floor(x / CELL)));
     const start = cellOf(a);
     const goal = cellOf(b);
-    if (cost[start] === Infinity || cost[goal] === Infinity) return null;
+    if (cost(start) === Infinity || cost(goal) === Infinity) return null;
     const [gx, gy] = [goal % nx, Math.floor(goal / nx)];
-    const h = (k) => Math.hypot((k % nx) - gx, Math.floor(k / nx) - gy);
+    const h = (k) => Math.hypot((k % nx) - gx, Math.floor(k / nx) - gy) * ROAD_REUSE;
     const best = new Map([[start, 0]]);
     const from = new Map();
     const open = new Heap();
@@ -254,10 +317,10 @@ function route(grid, a, b) {
                 const [x2, y2] = [x + dx, y + dy];
                 if (x2 < 0 || y2 < 0 || x2 >= nx || y2 >= ny) continue;
                 const n = y2 * nx + x2;
-                if (cost[n] === Infinity) continue;
+                if (cost(n) === Infinity) continue;
                 // Diagonals must not cut a blocked corner
-                if (dx && dy && (cost[y * nx + x2] === Infinity || cost[y2 * nx + x] === Infinity)) continue;
-                const g = best.get(k) + Math.hypot(dx, dy) * (cost[k] + cost[n]) * 0.5;
+                if (dx && dy && (cost(y * nx + x2) === Infinity || cost(y2 * nx + x) === Infinity)) continue;
+                const g = best.get(k) + Math.hypot(dx, dy) * (cost(k) + cost(n)) * 0.5;
                 if (g < (best.get(n) ?? Infinity)) {
                     best.set(n, g);
                     from.set(n, k);
@@ -272,17 +335,80 @@ function route(grid, a, b) {
 }
 
 /**
- * A route's grid cells as a road: cell centres (every other one) between
- * its exact ends, smoothed, with a slight hand-drawn wobble.
+ * A stretch of route as a polyline: from `a` to `b` through its cells, with
+ * the corners that are not needed taken out (string pulling): a straight
+ * line replaces a run of cells when it crosses only passable land, no
+ * other road, and costs at most STRAIGHT_SLACK times as much. So roads go
+ * straight across plains and only bend for the land.
  */
-function smoothRoute(cells, a, b, nx) {
-    const mid = cells
-        .slice(1, -1)
-        .filter((_, i) => i % 2 === 1)
-        .map((k) => [((k % nx) + 0.5) * CELL, (Math.floor(k / nx) + 0.5) * CELL]);
-    const rng = createRng(`${a}|${b}`);
-    const wobbly = mid.map(([x, y]) => [x + rng.range(-1.5, 1.5), y + rng.range(-1.5, 1.5)]);
-    return chaikin([a, ...wobbly, b], 2).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+function straighten(cells, a, b, grid, onCell) {
+    const { nx, cost } = grid;
+    const pts = [a, ...cells.slice(1, -1).map((k) => [((k % nx) + 0.5) * CELL, (Math.floor(k / nx) + 0.5) * CELL]), b];
+    if (pts.length <= 2) return pts;
+    // Cost of the route from point 0 to each point
+    const along = [0];
+    for (let i = 1; i < pts.length; i++) {
+        const k = cells[Math.min(i, cells.length - 1)];
+        along.push(along[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) * cost[k]);
+    }
+    const own = new Set(cells);
+    /** Cost of a straight line, or Infinity if it crosses a blocked cell or another road. */
+    const lineCost = (p, q) => {
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        const n = Math.max(1, Math.ceil(len / (CELL / 3)));
+        let total = 0;
+        for (let s = 0; s <= n; s++) {
+            const [x, y] = [p[0] + ((q[0] - p[0]) * s) / n, p[1] + ((q[1] - p[1]) * s) / n];
+            const k = Math.floor(y / CELL) * nx + Math.floor(x / CELL);
+            if (cost[k] === Infinity || (onCell[k] >= 0 && !own.has(k))) return Infinity;
+            total += (cost[k] * len) / (n + 1);
+        }
+        return total;
+    };
+    const out = [pts[0]];
+    let i = 0;
+    while (i < pts.length - 1) {
+        let j = pts.length - 1;
+        while (j > i + 1 && lineCost(pts[i], pts[j]) > (along[j] - along[i]) * STRAIGHT_SLACK) j--;
+        out.push(pts[j]);
+        i = j;
+    }
+    return out;
+}
+
+/** A polyline smoothed (corners rounded), its ends kept, rounded to 0.1. */
+function smoothRoute(line) {
+    return chaikin(line, 3).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+}
+
+/**
+ * A slight hand-drawn jitter: the line is resampled every few units and
+ * moved sideways by a smooth, seeded wobble (two waves of random length and
+ * phase), at most JITTER, fading to nothing at both ends (so junctions
+ * stay joined). The overall direction is unchanged.
+ */
+function jitter(line, rng) {
+    const step = 2.5;
+    const pts = [line[0]];
+    for (let i = 1; i < line.length; i++) {
+        const [a, b] = [line[i - 1], line[i]];
+        const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+        for (let s = 1; s <= n; s++) pts.push([a[0] + ((b[0] - a[0]) * s) / n, a[1] + ((b[1] - a[1]) * s) / n]);
+    }
+    const waves = [
+        { length: rng.range(14, 24), phase: rng.range(0, 2 * Math.PI), size: 0.65 },
+        { length: rng.range(5, 8), phase: rng.range(0, 2 * Math.PI), size: 0.35 },
+    ];
+    let total = 0;
+    const at = pts.map((p, i) => (total += i ? Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) : 0));
+    return pts.map(([x, y], i) => {
+        const [ax, ay] = pts[Math.max(0, i - 1)];
+        const [bx, by] = pts[Math.min(pts.length - 1, i + 1)];
+        const len = Math.hypot(bx - ax, by - ay) || 1;
+        const fade = Math.min(1, at[i] / 6, (total - at[i]) / 6);
+        const d = JITTER * fade * waves.reduce((sum, w) => sum + w.size * Math.sin((2 * Math.PI * at[i]) / w.length + w.phase), 0);
+        return [Math.round((x - ((by - ay) / len) * d) * 10) / 10, Math.round((y + ((bx - ax) / len) * d) * 10) / 10];
+    });
 }
 
 /** Chaikin corner cutting; keeps both ends. */
@@ -338,11 +464,10 @@ function spot(p, rng, placed, grid) {
     return round(p.center);
 }
 
-/** Union-find, with `split` to undo the last join of two sets (for a dropped link). */
+/** Union-find: which places are connected. */
 class UnionFind {
     constructor(n) {
         this.parent = Array.from({ length: n }, (_, i) => i);
-        this.last = null;
     }
     root(i) {
         while (this.parent[i] !== i) i = this.parent[i];
@@ -356,13 +481,7 @@ class UnionFind {
         const [a, b] = [this.root(i), this.root(j)];
         if (a === b) return false;
         this.parent[a] = b;
-        this.last = a;
         return true;
-    }
-    /** Undo the last join. */
-    split() {
-        if (this.last !== null) this.parent[this.last] = this.last;
-        this.last = null;
     }
 }
 

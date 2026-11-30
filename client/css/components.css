@@ -62,15 +62,13 @@
     stroke-width: 4;
 }
 
+/* Capital names: plain black ink, no halo */
 .province-label {
     font-size: 15px;
     font-weight: 600;
-    fill: var(--ink);
+    fill: #000;
     text-anchor: middle;
     pointer-events: none;
-    paint-order: stroke;
-    stroke: rgba(243, 233, 207, 0.85);
-    stroke-width: 3px;
 }
 
 /* ---------- Province info card ---------- */
@@ -2024,7 +2022,6 @@ input[type='radio'] {
     font-weight: 600;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    fill: var(--ink);
 }
 
 .unit-box {
@@ -2468,20 +2465,8 @@ input[type='radio'] {
     font-family: var(--font);
 }
 
-/* Terrain view toggle: left of the compass and ruler, like the zoom buttons */
-.map-terrain-toggle {
-    position: absolute;
-    left: 16px;
-    bottom: 22px;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border: 0;
-    color: var(--ink);
-    cursor: pointer;
-}
-
-.map-terrain-toggle svg {
+/* Terrain view toggle: first of the map buttons (bottom right) */
+.map-zoom .map-terrain-toggle svg {
     width: 17px;
     height: 17px;
 }
@@ -2489,11 +2474,6 @@ input[type='radio'] {
 .map-terrain-toggle[aria-pressed='true'] {
     --sheet: var(--stamp-red);
     color: var(--on-accent);
-}
-
-/* (the compass and ruler move right, past the toggle) */
-.map > .map-furniture {
-    left: 58px;
 }
 
 /* ---------- Map tooltip ---------- */
@@ -2774,14 +2754,7 @@ input[type='radio'] {
     stroke-opacity: 0.85;
 }
 
-/* Mountain ranges: edges fading into the land around (halos), then
-   hand-drawn peaks */
-.range-halo {
-    fill: none;
-    stroke-linejoin: round;
-    pointer-events: none;
-}
-
+/* Mountain ranges: hand-drawn peaks */
 .mountains {
     pointer-events: none;
 }
@@ -2875,15 +2848,11 @@ input[type='radio'] {
     fill: #1f1914;
 }
 
-/* Town and village names: shown from a zoom level up */
+/* Town and village names: shown from a zoom level up, in plain black ink */
 .place-name {
     display: none;
     font-family: var(--font);
-    fill: var(--ink);
-    paint-order: stroke;
-    stroke: rgba(240, 230, 205, 0.75);
-    stroke-width: 1.6;
-    stroke-linejoin: round;
+    fill: #000;
 }
 
 /* Towns: bold upright capitals; villages: capitalised italics */
@@ -2899,7 +2868,6 @@ input[type='radio'] {
     font-size: 5.5px;
     font-style: italic;
     text-transform: capitalize;
-    fill: var(--ink-muted);
 }
 
 .map.zoom-towns .town-name,
