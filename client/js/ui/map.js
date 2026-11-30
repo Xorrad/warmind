@@ -294,7 +294,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         if (province.terrain === 'sea') return SEA;
         // Political view: the flat, muted colours of a printed atlas
         if (mode !== 'terrain' && terrain.passable) return atlasInk(map.factions[province.owner].color);
-        if (province.terrain === 'range') return RANGE;
+        // Ranges: hatched in the political view, peaks in the terrain view
+        if (province.terrain === 'range') return mode === 'terrain' ? RANGE : `url(#${CONTENT_ID}-range-hatch)`;
         return paleInk(terrain.color);
     }
 
@@ -350,7 +351,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             if (p.terrain === 'range') {
                 // Mountain ranges: no outline, hand-drawn peaks
                 const icons = mountainIcons(p, map.seed);
-                overlayLayer.append(path, icons);
+                // (and a dark outline, shown in the political view)
+                overlayLayer.append(path, icons, el('path', { class: 'range-outline', d: path.getAttribute('d') }));
                 // Kept over the range, even when it is brought to the front
                 mountainsOf.set(path, icons);
             } else provinceLayer.append(path);
@@ -401,7 +403,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             unitLayer,
             fade.overlay,
         );
-        fade.defs.append(wavePattern());
+        fade.defs.append(wavePattern(), rangeHatch());
         container.classList.toggle('terrain-mode', mode === 'terrain');
         svg.replaceChildren(fade.defs, content);
         onSelect?.(null);
@@ -981,6 +983,22 @@ function foreignLayer(cells) {
 /** A sea's wave texture: its outline filled with the wave pattern. */
 function waveTexture(d) {
     return el('path', { class: 'wave-texture', d, fill: `url(#${CONTENT_ID}-waves)` });
+}
+
+/**
+ * Mountain ranges in the political view: dashed diagonal lines in dark
+ * ink over the ranges' colour (in map units, so it runs on evenly).
+ */
+function rangeHatch() {
+    const pattern = el('pattern', {
+        id: `${CONTENT_ID}-range-hatch`,
+        width: 6,
+        height: 6,
+        patternUnits: 'userSpaceOnUse',
+        patternTransform: 'rotate(45)',
+    });
+    pattern.append(el('rect', { width: 6, height: 6, fill: RANGE }), el('line', { class: 'range-hatch', x1: 0, y1: 0, x2: 0, y2: 6 }));
+    return pattern;
 }
 
 /**
