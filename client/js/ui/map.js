@@ -179,6 +179,8 @@ function settlementLayer(settlements) {
 const SEA = '#b7d2dc';
 /** Mountain ranges: a soft brown, like the relief shading of an atlas. */
 const RANGE = '#d3c3a1';
+/** Mountain ranges in the political view: a dark grey hatch on light grey. */
+const RANGE_HATCH = { ground: '#cfccc6', ink: '#46443f' };
 /** Colour of foreign land: the plain cream of an atlas's other countries. */
 const FOREIGN_LAND = '#ece2c8';
 /** Id of the group holding the whole map (there is one map per page). */
@@ -352,7 +354,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 // Mountain ranges: no outline, hand-drawn peaks
                 const icons = mountainIcons(p, map.seed);
                 // (and a dark outline, shown in the political view)
-                overlayLayer.append(path, icons, el('path', { class: 'range-outline', d: path.getAttribute('d') }));
+                overlayLayer.append(path, icons, ...rangeOutline(p.id, path.getAttribute('d')));
                 // Kept over the range, even when it is brought to the front
                 mountainsOf.set(path, icons);
             } else provinceLayer.append(path);
@@ -997,8 +999,33 @@ function rangeHatch() {
         patternUnits: 'userSpaceOnUse',
         patternTransform: 'rotate(45)',
     });
-    pattern.append(el('rect', { width: 6, height: 6, fill: RANGE }), el('line', { class: 'range-hatch', x1: 0, y1: 0, x2: 0, y2: 6 }));
+    pattern.append(
+        el('rect', { width: 6, height: 6, fill: RANGE_HATCH.ground }),
+        el('line', { class: 'range-hatch', x1: 0, y1: 0, x2: 0, y2: 6, stroke: RANGE_HATCH.ink }),
+    );
     return pattern;
+}
+
+/**
+ * A range's dark outline, fading towards its inside (political view):
+ * strokes of growing width and falling opacity, clipped to the range so
+ * only their inner half shows. No blur.
+ * @param {number} id
+ * @param {string} d The range's outline.
+ */
+function rangeOutline(id, d) {
+    const clipId = `${CONTENT_ID}-range-clip-${id}`;
+    const clip = el('clipPath', { id: clipId });
+    clip.append(el('path', { d }));
+    const group = el('g', { class: 'range-outline', 'clip-path': `url(#${clipId})` });
+    for (const [width, opacity] of [
+        [14, 0.1],
+        [8, 0.18],
+        [4, 0.35],
+        [2.4, 0.9],
+    ])
+        group.append(el('path', { d, 'stroke-width': width, 'stroke-opacity': opacity }));
+    return [clip, group];
 }
 
 /**

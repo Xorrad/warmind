@@ -2958,10 +2958,10 @@ input[type='radio'] {
     display: none;
 }
 
+/* (strokes clipped to the range: a dark edge fading inwards) */
 .range-outline {
     fill: none;
-    stroke: #2a2017;
-    stroke-width: 1.4;
+    stroke: #23211e;
     stroke-linejoin: round;
     pointer-events: none;
 }
@@ -2971,8 +2971,6 @@ input[type='radio'] {
 }
 
 .range-hatch {
-    stroke: #3a2f24;
-    stroke-width: 0.8;
+    stroke-width: 0.9;
     stroke-dasharray: 2.2 1.6;
-    stroke-opacity: 0.7;
 }
