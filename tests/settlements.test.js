@@ -52,10 +52,10 @@ describe('foreign lands', () => {
         expect(foreign.borders.frontier.length).toBeGreaterThan(0);
     });
 
-    it('have a town or village in each province bordering the country, on the road network', () => {
+    it('have a town or village in every foreign province, out to the map\u2019s edge, on the road network', () => {
         const { settlements, roads } = settlementsOf(map);
         const abroad = settlements.filter((s) => s.foreign);
-        expect(abroad).toHaveLength(foreign.cells.filter((c) => !c.sea && c.touchesCountry).length);
+        expect(abroad).toHaveLength(foreign.cells.filter((c) => !c.sea).length);
         const onRoad = (at) => roads.some((r) => r.points.some((q) => Math.hypot(q[0] - at[0], q[1] - at[1]) < 3));
         expect(abroad.filter((s) => onRoad(s.at)).length).toBeGreaterThan(abroad.length * 0.9);
     });
