@@ -15,7 +15,8 @@
  * The foreign provinces around the country are part of the network:
  * rivers flow out of the country into foreign land (to a foreign sea, or
  * off the map: the map's outer edge counts as a mouth OFF_MAP further
- * away than a sea), and a few rise abroad and flow into the country.
+ * away than a sea), a few rise abroad and flow into the country, and
+ * others run all over the foreign lands, out to the map's edge.
  * Only the country's borders matter to the game (`borders`).
  */
 
@@ -173,7 +174,9 @@ function generateRivers(map) {
     const dist = main.dist;
     const down = main.next;
     // ... and from there on, to a sea or off the map (drawn only)
-    const beyond = downstream((pt) => (isSea(pt) || offMap(pt) ? 0 : null)).next;
+    const beyondWay = downstream((pt) => (isSea(pt) || offMap(pt) ? 0 : null));
+    const beyond = beyondWay.next;
+    const beyondDist = beyondWay.dist;
     /** A river's course from a source: down to its mouth, or into a river already there. */
     const course = (source) => {
         const path = [source];
@@ -254,6 +257,38 @@ function generateRivers(map) {
         for (const pt of path) onRiver.add(pt.key);
         rivers.push({ points: path.map((pt) => pt.at), lake: false });
         inflowing++;
+    }
+
+    // And rivers all over the foreign lands, out to the map's edge: from
+    // high enough ground, down to a sea, off the map or into another river
+    const foreignLand = foreign.cells.filter((c) => !c.sea).length;
+    const wantedAbroad = Math.round(foreignLand * RIVERS_PER_PROVINCE);
+    const springs = [...points.values()].filter(
+        (pt) => !inCountry(pt) && provincesOf(pt).every(isLand) && (dist.get(pt.key) ?? beyondDist.get(pt.key) ?? 0) >= MIN_RISE,
+    );
+    for (let i = springs.length - 1; i > 0; i--) {
+        const j = Math.floor(rng.next() * (i + 1));
+        [springs[i], springs[j]] = [springs[j], springs[i]];
+    }
+    let made = 0;
+    for (const source of springs) {
+        if (made >= wantedAbroad) break;
+        if (onRiver.has(source.key) || !far(source)) continue;
+        const path = course(source);
+        const length = path.reduce(
+            (sum, pt, i) => sum + (i ? Math.hypot(pt.at[0] - path[i - 1].at[0], pt.at[1] - path[i - 1].at[1]) : 0),
+            0,
+        );
+        if (length < MIN_LENGTH) continue;
+        for (let i = 1; i < path.length; i++) {
+            const pair = sides(path[i - 1], path[i]);
+            if (pair && pair.every((id) => id >= 0)) borders.add(borderKey(pair[0], pair[1]));
+        }
+        for (const pt of path) onRiver.add(pt.key);
+        const lake = rng.next() < LAKE_SOURCES;
+        rivers.push({ points: path.map((pt) => pt.at), lake });
+        if (lake) lakes.push({ points: lakeOutline(source.at, rng) });
+        made++;
     }
     return { rivers, lakes, borders };
 }
