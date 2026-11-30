@@ -32,13 +32,13 @@
 | Front-end | **Vanilla JS (ES modules) + HTML + CSS** | Required by the brief; no framework to learn or defend |
 | Map rendering | **SVG** (one `<path>` per province) | Native click/hover events, CSS styling, stays sharp at any zoom |
 | Map generation | **d3-delaunay** (Voronoi) + Lloyd relaxation + a seeded RNG | Produces the irregular "cells" from the mockup, and province adjacency comes from the Delaunay neighbours |
-| Back-end | **Node.js + Express** | Same language everywhere; small surface |
-| Database | **SQLite** (built into Node 24: `node:sqlite`) | No DB server; one file; enough for this project. Replaced `better-sqlite3`, whose prebuilt binary needs a newer glibc than the hosting server has |
-| Auth | Sessions (`express-session`) + **bcrypt** password hashing | Simplest secure option; avoids getting JWT wrong |
+| Back-end | **PHP 8.4** (a small JSON API, no framework) | The host is shared web hosting: it runs PHP on each request but forbids long-running processes (the first Node.js + Express server was stopped by the host on 2026-11-30). The game logic stays in JS and runs in the browser |
+| Database | **SQLite** (PHP's `pdo_sqlite`) | No DB server; one file; enough for this project. Same file and schema as the Node.js version, so accounts and saves carried over |
+| Auth | Session token in an HttpOnly cookie (only its SHA-256 stored) + **bcrypt** password hashing (`password_hash`) | Simplest secure option; avoids getting JWT wrong |
 | Tests | **Vitest** (or `node --test`) on the game engine | The engine is pure logic, so it's easy to test |
 | Docs | **JSDoc** comments → generated HTML docs | Answers the brief's question about generated vs. mixed documentation |
 | Lint/format | ESLint + Prettier | Code quality |
-| Deployment | **Render / Railway / Fly.io** (Node + a persistent volume for SQLite), or a department/personal VPS | See section 6 |
+| Deployment | Shared web hosting (Apache/LiteSpeed + PHP), deployed by GitHub Actions | See section 6 |
 | AI | Claude Code (code), an image model for the logo/textures/mockups | Write these down as you go, for the "AI Used" section |
 
 Alternative if the back-end slips: **PocketBase** or **Supabase** give you auth + DB with almost no code. Keep this as a fallback, not plan A.
@@ -68,7 +68,7 @@ warmind/
 │           ├── map.js        # SVG rendering, selection, highlights
 │           ├── actions.js    # action bar (bottom right)
 │           └── modals.js     # add task, settings, attack confirm…
-├── engine/                   # PURE logic, shared by client & server
+├── engine/                   # PURE logic, run in the browser (and the tests)
 │   ├── rng.js                # seeded random
 │   ├── mapgen.js             # Voronoi provinces, terrain, adjacency, factions
 │   ├── points.js             # daily points from tasks
@@ -77,13 +77,12 @@ warmind/
 │   ├── actions.js            # validate + apply each action (cost, rules)
 │   ├── ai.js                 # enemy faction turns
 │   └── tick.js               # daily turn: points, AI, motivation
-├── server/
-│   ├── index.js              # Express app, static files, routes
-│   ├── db.js                 # SQLite schema + queries
-│   ├── auth.js               # register / login / logout / middleware
-│   └── routes/
-│       ├── campaign.js
-│       └── tasks.js
+├── php/                      # the API (served at /api)
+│   ├── index.php             # front controller: routes
+│   ├── dev-router.php        # for `php -S` (npm run dev, tests)
+│   └── lib/                  # config, db, auth, antibot, save
+├── web/htaccess              # Apache rules: clean URLs, /api, headers
+├── scripts/                  # build-site.js (the website folder), deploy.sh
 ├── tests/                    # engine unit tests
 ├── docs/                     # generated JSDoc + working document assets
 └── README.md
@@ -109,7 +108,7 @@ state = {
 
 ### The daily tick
 
-Don't use a cron job. When the user loads the campaign, the server computes how many days have passed since `last_tick_date` and runs `tick()` once for each. This is simple, works on free hosting that goes to sleep, and is deterministic.
+Don't use a cron job. When the user loads the campaign, the browser computes how many days have passed since the last settled day and runs the turn once for each, then saves. This is simple, needs no process on the server, and is deterministic. The server cannot replay the game (it is PHP, the engine is JS), so it only bounds what a save may claim: the settled day never goes back nor past the player's today, and the points grow by at most 60 per newly settled day (`php/lib/save.php`).
 
 ---
 
@@ -158,9 +157,9 @@ Write these formulas into the working document; they make good material for the 
 ## 6. Deployment
 
 - **Target:** the web (responsive), so it works on PC and smartphone without any install. Justification: centralized accounts, the brief asks for HTML/JS/CSS, and there are no app stores involved. Optionally add a PWA manifest so it can be installed on a phone home screen.
-- **Hosting:** one Node service that serves the static client and the API from the same origin (no CORS problems), with SQLite on a **persistent volume**. Watch out: free tiers with ephemeral disks wipe SQLite on every redeploy.
-- **Pipeline:** push to `main` → CI tests → host auto-deploys.
-- **Config:** `.env` for `SESSION_SECRET`, `DB_PATH`, `PORT`; never commit it.
+- **Hosting:** shared web hosting: Apache serves the static client and the PHP API from the same origin (no CORS problems); SQLite lives next to the website folder, never inside it. No process runs between requests: the host does not allow it (the first version, a Node.js server kept alive by a cron job, was stopped by the host).
+- **Pipeline:** push to `main` → CI (lint, format, tests against PHP) → `scripts/deploy.sh` over SSH: pull, build the website folder (`npm run build`), swap it in, check `/api/health`, roll back if it fails.
+- **Config:** `.env` for `SESSION_SECRET`, `DB_PATH`, `APP_ENV`; never commit it.
 - **Likely difficult points** (worth writing up for the "points difficiles" section): Voronoi map generation and adjacency, balancing the points formula, timezones/day boundaries for the tick, data persistence on free hosting.
 
 ---
