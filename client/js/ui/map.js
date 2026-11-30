@@ -54,16 +54,33 @@ function occupiedCells({ settlements, roads }) {
     return cells;
 }
 
-/** Roads: one element each (skipped out of view), highways solid, roads dotted. */
+/** Half the gap between the two lines of a medium road (map units). */
+const MEDIUM_ROAD_HALF_GAP = 0.95;
+
+/**
+ * A line moved sideways by `d` (to the left of its direction; negative:
+ * to the right), each point along the normal of the line there.
+ * @param {[number, number][]} points
+ */
+export function offsetLine(points, d) {
+    return points.map(([x, y], i) => {
+        const [ax, ay] = points[Math.max(0, i - 1)];
+        const [bx, by] = points[Math.min(points.length - 1, i + 1)];
+        const len = Math.hypot(bx - ax, by - ay) || 1;
+        return [x - ((by - ay) / len) * d, y + ((bx - ax) / len) * d];
+    });
+}
+
+/** Roads: one element each (skipped out of view). */
 function roadLayer(roads) {
     const layer = el('g', { class: 'roads' });
-    // Small roads first, then medium (a doubled line: dark, with a paper
-    // core), highways over them; one element per road
+    // Small roads first (a thin line), then medium (two thin parallel lines,
+    // the land showing between them), highways (red) over them
     for (const r of roads) if (r.kind === 'small') layer.append(el('path', { class: 'road-small', d: roadPath(r) }));
     for (const r of roads)
         if (r.kind === 'medium') {
-            const d = roadPath(r);
-            layer.append(el('path', { class: 'road-medium', d }), el('path', { class: 'road-medium-core', d }));
+            const d = [MEDIUM_ROAD_HALF_GAP, -MEDIUM_ROAD_HALF_GAP].map((gap) => roadPath({ points: offsetLine(r.points, gap) })).join('');
+            layer.append(el('path', { class: 'road-medium', d }));
         }
     for (const r of roads) if (r.kind === 'highway') layer.append(el('path', { class: 'road-highway', d: roadPath(r) }));
     return layer;

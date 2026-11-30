@@ -2737,8 +2737,8 @@ input[type='radio'] {
     stroke-linejoin: round;
 }
 
-/* Road classes, as on an atlas: highways red, medium roads a doubled
-   dark line (a dark stroke with a paper core), small roads a thin line */
+/* Road classes, as on an atlas: highways red, medium roads two thin
+   parallel lines (the land shows between them), small roads a thin line */
 .road-highway {
     stroke: #b2392b;
     stroke-width: 2.4;
@@ -2746,12 +2746,7 @@ input[type='radio'] {
 
 .road-medium {
     stroke: #2a2017;
-    stroke-width: 2.6;
-}
-
-.road-medium-core {
-    stroke: #f1e8d2;
-    stroke-width: 1.1;
+    stroke-width: 0.7;
 }
 
 .road-small {
