@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { generateMap, MAP_VERSION } from '../engine/mapgen.js';
 import { settlementsOf } from '../engine/settlements.js';
+import { foreignRing } from '../engine/foreign.js';
 
 describe('settlements', () => {
     for (const seed of ['warmind', 'abc123', 'k3j9x']) {
         it(`puts exactly one town, village or capital in each land province (${seed})`, () => {
             const map = generateMap({ seed, version: MAP_VERSION });
-            const { settlements } = settlementsOf(map);
+            const settlements = settlementsOf(map).settlements.filter((s) => !s.foreign);
             const land = map.provinces.filter((p) => p.owner >= 0);
             expect(settlements).toHaveLength(land.length);
             expect(new Set(settlements.map((s) => s.province)).size).toBe(land.length);
@@ -25,6 +26,36 @@ describe('settlements', () => {
     it('is the same for the same map', () => {
         const map = generateMap({ seed: 'same', version: MAP_VERSION });
         expect(settlementsOf(map)).toEqual(settlementsOf(map));
+    });
+});
+
+describe('foreign lands', () => {
+    const map = generateMap({ seed: 'warmind', version: MAP_VERSION });
+    const foreign = foreignRing(map);
+
+    it('are shared out between a few named countries, with national borders only between them', () => {
+        expect(foreign.countries.length).toBeGreaterThanOrEqual(4);
+        expect(new Set(foreign.countries.map((c) => c.name)).size).toBe(foreign.countries.length);
+        for (const c of foreign.cells) {
+            if (c.sea) expect(c.country).toBe(-1);
+            else expect(foreign.countries[c.country]).toBeDefined();
+        }
+        // Neighbouring countries have different colours
+        for (const c of foreign.cells)
+            for (const n of c.neighbours) {
+                const m = foreign.cells[n];
+                if (!c.sea && !m.sea && c.country !== m.country)
+                    expect(foreign.countries[c.country].color).not.toBe(foreign.countries[m.country].color);
+            }
+        expect(foreign.borders.national.length).toBeGreaterThan(0);
+    });
+
+    it('have a town or village in each province bordering the country, on the road network', () => {
+        const { settlements, roads } = settlementsOf(map);
+        const abroad = settlements.filter((s) => s.foreign);
+        expect(abroad).toHaveLength(foreign.cells.filter((c) => !c.sea && c.touchesCountry).length);
+        const onRoad = (at) => roads.some((r) => r.points.some((q) => Math.hypot(q[0] - at[0], q[1] - at[1]) < 3));
+        expect(abroad.filter((s) => onRoad(s.at)).length).toBeGreaterThan(abroad.length * 0.9);
     });
 });
 

@@ -6,7 +6,9 @@
  * Settlements: exactly one per land province: its capital (in the
  * middle, drawn by map.js), or else a town (some) or a village (most),
  * placed inside the province away from its middle (where its units stand)
- * and from the others. Each town and village has a name.
+ * and from the others. Each town and village has a name. The foreign
+ * provinces bordering the country have one too (`foreign: true`, province
+ * -1), linked to the same road network.
  *
  * Links, in three classes (as on an atlas): highways (red) join the
  * capitals; medium roads (two thin lines) bring the towns into that
@@ -31,12 +33,15 @@ import { Delaunay } from 'd3-delaunay';
 import { createRng } from './rng.js';
 import { NAME_PARTS } from './config.js';
 import { riversOf, borderKey } from './rivers.js';
+import { foreignRing } from './foreign.js';
 
 /** Chance that a province's settlement is a town (else a village), by terrain. */
 const TOWN_CHANCE = { plains: 0.2, city: 0.6, forest: 0.12, hills: 0.12, mountains: 0.06 };
 /** Route grid (map units per cell) and the cost of crossing each terrain. */
 const CELL = 8;
-const COST = { plains: 1, city: 1, forest: 1.7, hills: 2.2, mountains: 5 };
+const COST = { plains: 1, city: 1, forest: 1.7, hills: 2.2, mountains: 5, foreign: 1.3 };
+/** Chance that a foreign province's settlement is a town. */
+const FOREIGN_TOWN_CHANCE = 0.3;
 /** A link is dropped when its route is more than this times the straight distance. */
 const MAX_DETOUR = 2.2;
 /** Highways join capitals across the country: longer detours allowed. */
@@ -99,6 +104,12 @@ function generateSettlements(map) {
         const kind = rng.next() < (TOWN_CHANCE[p.terrain] ?? 0.12) ? 'town' : 'village';
         settlements.push({ at: spot(p, rng, settlements, grid), kind, province: p.id, name: placeName(rng, used, kind) });
     }
+    // Abroad: one in each foreign province next to the country
+    for (const c of grid.foreignCells) {
+        const rng = createRng(`${map.seed}:settlements:foreign:${c.id}`);
+        const kind = rng.next() < FOREIGN_TOWN_CHANCE ? 'town' : 'village';
+        settlements.push({ at: spot(c, rng, settlements, grid), kind, province: -1, foreign: true, name: placeName(rng, used, kind) });
+    }
 
     // Candidate links: Delaunay neighbours, shortest first
     const candidates = (nodes) => {
@@ -121,8 +132,7 @@ function generateSettlements(map) {
     const roads = [];
     /** A place of each network (to join networks a road runs into). */
     const roadNode = [];
-    const cellOf = ([x, y]) => Math.floor(y / CELL) * grid.nx + Math.floor(x / CELL);
-    const cellCentre = (k) => [((k % grid.nx) + 0.5) * CELL, (Math.floor(k / grid.nx) + 0.5) * CELL];
+    const { cellOf, cellCentre } = grid;
     /** The point of a road nearest to a point (to join it exactly). */
     const nearestOn = (r, [x, y]) =>
         roads[r].points.reduce((best, q) => (Math.hypot(q[0] - x, q[1] - y) < Math.hypot(best[0] - x, best[1] - y) ? q : best));
@@ -158,7 +168,7 @@ function generateSettlements(map) {
         const finish = (endAt, endIndex) => {
             const piece = cells.slice(start.index, endIndex + 1);
             // (a stretch from a place to a road right by it may be nothing)
-            const line = routeLine(piece, start.at, endAt, grid.nx);
+            const line = routeLine(piece, start.at, endAt, grid);
             const length = line.reduce((sum, q, n) => sum + (n ? Math.hypot(q[0] - line[n - 1][0], q[1] - line[n - 1][1]) : 0), 0);
             if (length >= 2) {
                 const rng = createRng(`${map.seed}:road:${roads.length}`);
@@ -266,47 +276,48 @@ function placeName(rng, used, kind) {
 }
 
 /**
- * The cost of crossing each cell of a CELL grid over the map: by terrain;
- * Infinity on seas, ranges and outside the country.
+ * The cost of crossing each cell of a CELL grid over the country and the
+ * foreign provinces bordering it: by terrain; Infinity on seas, ranges and
+ * anywhere else. Its origin (ox, oy) may be outside the map.
  */
 function costGrid(map) {
-    const nx = Math.ceil(map.width / CELL);
-    const ny = Math.ceil(map.height / CELL);
+    const foreign = foreignRing(map).cells.filter((c) => !c.sea && c.touchesCountry);
+    const shapes = [...map.provinces.filter((p) => p.terrain !== 'sea').map((p) => p.polygon), ...foreign.map((c) => c.polygon)];
+    const xsAll = shapes.flatMap((poly) => poly.map((q) => q[0]));
+    const ysAll = shapes.flatMap((poly) => poly.map((q) => q[1]));
+    const ox = Math.floor(Math.min(0, ...xsAll) / CELL) * CELL;
+    const oy = Math.floor(Math.min(0, ...ysAll) / CELL) * CELL;
+    const nx = Math.ceil((Math.max(map.width, ...xsAll) - ox) / CELL);
+    const ny = Math.ceil((Math.max(map.height, ...ysAll) - oy) / CELL);
     const cost = new Float32Array(nx * ny).fill(Infinity);
     const province = new Int32Array(nx * ny).fill(-1);
-    // Each cell: the terrain of the province around its centre
+    const gxOf = (x) => Math.floor((x - ox) / CELL);
+    const gyOf = (y) => Math.floor((y - oy) / CELL);
+    const centreOf = (gx, gy) => [ox + (gx + 0.5) * CELL, oy + (gy + 0.5) * CELL];
+    /** Set every cell whose centre is inside a polygon. */
+    const fill = (poly, c, id) => {
+        const xs = poly.map((q) => q[0]);
+        const ys = poly.map((q) => q[1]);
+        for (let gy = Math.max(0, gyOf(Math.min(...ys))); gy <= Math.min(ny - 1, gyOf(Math.max(...ys))); gy++)
+            for (let gx = Math.max(0, gxOf(Math.min(...xs))); gx <= Math.min(nx - 1, gxOf(Math.max(...xs))); gx++)
+                if (inside(centreOf(gx, gy), poly)) {
+                    cost[gy * nx + gx] = c;
+                    province[gy * nx + gx] = id;
+                }
+    };
+    // Abroad (no province of the map: -1), then the country's provinces
+    for (const c of foreign) fill(c.polygon, COST.foreign, -1);
     for (const p of map.provinces) {
         if (p.terrain === 'range') continue;
-        const xs = p.polygon.map((q) => q[0]);
-        const ys = p.polygon.map((q) => q[1]);
-        const c = p.terrain === 'sea' ? Infinity : (COST[p.terrain] ?? 1.5);
-        for (let gy = Math.max(0, Math.floor(Math.min(...ys) / CELL)); gy <= Math.min(ny - 1, Math.floor(Math.max(...ys) / CELL)); gy++)
-            for (
-                let gx = Math.max(0, Math.floor(Math.min(...xs) / CELL));
-                gx <= Math.min(nx - 1, Math.floor(Math.max(...xs) / CELL));
-                gx++
-            ) {
-                if (inside([(gx + 0.5) * CELL, (gy + 0.5) * CELL], p.polygon)) {
-                    cost[gy * nx + gx] = c;
-                    province[gy * nx + gx] = p.id;
-                }
-            }
+        fill(p.polygon, p.terrain === 'sea' ? Infinity : (COST[p.terrain] ?? 1.5), p.id);
     }
     // Ranges: impassable wherever they lie (they are drawn over borders)
     for (const r of map.provinces.filter((p) => p.terrain === 'range')) {
         const xs = r.polygon.map((q) => q[0]);
         const ys = r.polygon.map((q) => q[1]);
-        for (
-            let gy = Math.max(0, Math.floor(Math.min(...ys) / CELL) - 1);
-            gy <= Math.min(ny - 1, Math.floor(Math.max(...ys) / CELL) + 1);
-            gy++
-        )
-            for (
-                let gx = Math.max(0, Math.floor(Math.min(...xs) / CELL) - 1);
-                gx <= Math.min(nx - 1, Math.floor(Math.max(...xs) / CELL) + 1);
-                gx++
-            ) {
-                const [cx, cy] = [(gx + 0.5) * CELL, (gy + 0.5) * CELL];
+        for (let gy = Math.max(0, gyOf(Math.min(...ys)) - 1); gy <= Math.min(ny - 1, gyOf(Math.max(...ys)) + 1); gy++)
+            for (let gx = Math.max(0, gxOf(Math.min(...xs)) - 1); gx <= Math.min(nx - 1, gxOf(Math.max(...xs)) + 1); gx++) {
+                const [cx, cy] = centreOf(gx, gy);
                 // The cell or its corners in the range: keep a little away from it
                 const near = [
                     [cx, cy],
@@ -318,7 +329,9 @@ function costGrid(map) {
                 if (near) cost[gy * nx + gx] = Infinity;
             }
     }
-    return { nx, ny, cost, province, rivers: riversOf(map).borders };
+    const cellOf = ([x, y]) => Math.min(ny - 1, Math.max(0, gyOf(y))) * nx + Math.min(nx - 1, Math.max(0, gxOf(x)));
+    const cellCentre = (k) => centreOf(k % nx, Math.floor(k / nx));
+    return { nx, ny, cost, province, rivers: riversOf(map).borders, cellOf, cellCentre, foreignCells: foreign };
 }
 
 /** The river border a step between two cells crosses (its borderKey), or null. */
@@ -338,8 +351,7 @@ function riverCrossed(grid, k, n) {
 function route(grid, a, b, onCell) {
     const { nx, ny } = grid;
     const cost = (k) => (onCell[k] >= 0 ? grid.cost[k] * ROAD_REUSE : grid.cost[k]);
-    const cellOf = ([x, y]) =>
-        Math.min(ny - 1, Math.max(0, Math.floor(y / CELL))) * nx + Math.min(nx - 1, Math.max(0, Math.floor(x / CELL)));
+    const { cellOf } = grid;
     const start = cellOf(a);
     const goal = cellOf(b);
     if (cost(start) === Infinity || cost(goal) === Infinity) return null;
@@ -378,11 +390,11 @@ function route(grid, a, b, onCell) {
 }
 
 /** A stretch of route as a polyline: its exact ends, and every other cell centre between. */
-function routeLine(cells, a, b, nx) {
+function routeLine(cells, a, b, grid) {
     const mid = cells
         .slice(1, -1)
         .filter((_, i) => i % 2 === 1)
-        .map((k) => [((k % nx) + 0.5) * CELL, (Math.floor(k / nx) + 0.5) * CELL]);
+        .map(grid.cellCentre);
     return [a, ...mid, b];
 }
 
@@ -455,7 +467,7 @@ const ROOM = [
 function spot(p, rng, placed, grid) {
     const box = boxOf(p.polygon);
     const edge = (pt) => Math.min(...p.polygon.map(([x, y]) => Math.hypot(x - pt[0], y - pt[1])));
-    const reachable = ([x, y]) => grid.cost[Math.floor(y / CELL) * grid.nx + Math.floor(x / CELL)] < Infinity;
+    const reachable = (pt) => grid.cost[grid.cellOf(pt)] < Infinity;
     const round = (pt) => [Math.round(pt[0] * 10) / 10, Math.round(pt[1] * 10) / 10];
     for (const room of ROOM)
         for (let attempt = 0; attempt < room.tries; attempt++) {
