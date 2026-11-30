@@ -2017,10 +2017,16 @@ input[type='radio'] {
     stroke-width: 3.5;
 }
 
+/* A capital: a red disc with a dark star */
 .capital-marker {
-    fill: var(--stamp-red);
-    stroke: var(--paper-light);
-    stroke-width: 2;
+    fill: #c8402f;
+    stroke: #6b1d14;
+    stroke-width: 1;
+}
+
+.capital-star {
+    fill: #2a1712;
+    pointer-events: none;
 }
 
 .province-label {
@@ -2595,14 +2601,8 @@ input[type='radio'] {
 .foreign-land,
 .foreign-sea {
     stroke: var(--map-stroke);
-    stroke-width: 0.8;
-    stroke-opacity: 0.45;
-}
-
-.hatch-line {
-    stroke: var(--map-stroke);
-    stroke-width: 0.9;
-    stroke-opacity: 0.38;
+    stroke-width: 0.6;
+    stroke-opacity: 0.3;
 }
 
 /* Provinces have no outline of their own: borders are drawn once each
@@ -2623,35 +2623,38 @@ input[type='radio'] {
     stroke-width: 1.3;
 }
 
-/* Front lines between factions: oxblood ink over a faint red glow */
+/* As on a printed atlas: thin dark lines between factions and on the
+   country's frontier, blue-grey coasts */
 .border-faction {
-    stroke: #55271f;
-    stroke-width: 1.7;
+    stroke: #3a332c;
+    stroke-width: 1.1;
 }
 
-.border-faction-glow {
-    stroke: #8e3a2c;
-    stroke-width: 6;
-    stroke-opacity: 0.13;
-}
-
-/* Coasts: blue-grey, with a pale glow on the water */
 .border-coast {
-    stroke: #46636f;
+    stroke: #5b7f8c;
+    stroke-width: 1;
+}
+
+.border-frontier {
+    stroke: #2c3a35;
     stroke-width: 1.3;
 }
 
-.border-coast-glow {
-    stroke: #8fb4c6;
-    stroke-width: 5;
-    stroke-opacity: 0.45;
+/* A band of the faction's colour inside its borders, a teal one inside
+   the country's frontier (clipped to the territory: half of the stroke) */
+.band {
+    fill: none;
+    stroke-width: 9;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    stroke-opacity: 0.75;
+    pointer-events: none;
 }
 
-/* The country's edge: a brown dash-dot boundary */
-.border-frontier {
-    stroke: #4a3624;
-    stroke-width: 1.6;
-    stroke-dasharray: 9 3 1.5 3;
+.band-frontier {
+    stroke: #4f9a88;
+    stroke-width: 10;
+    stroke-opacity: 0.85;
 }
 
 /* Inside a faction: grey dots */
@@ -2717,4 +2720,54 @@ input[type='radio'] {
     stroke-width: 0.8;
     stroke-linejoin: round;
     stroke-linecap: round;
+}
+
+/* ---------- Atlas style (political view) ---------- */
+
+/* The hand-drawn terrain (icons, waves) shows in the terrain view only */
+.map:not(.terrain-mode) .icons,
+.map:not(.terrain-mode) .wave-texture {
+    display: none;
+}
+
+/* Graticule: faint lines of latitude and longitude */
+.graticule {
+    fill: none;
+    stroke: #4d5a5c;
+    stroke-width: 0.7;
+    stroke-opacity: 0.22;
+    pointer-events: none;
+}
+
+/* Faction names: large spaced capitals along their territory */
+.faction-names,
+.sea-names {
+    pointer-events: none;
+}
+
+.faction-name {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0.45em;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    fill-opacity: 0.55;
+}
+
+/* Sea names: spaced italic capitals */
+.sea-name {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 11px;
+    letter-spacing: 0.5em;
+    text-anchor: middle;
+    fill: #4b7584;
+    fill-opacity: 0.85;
+}
+
+/* Mountain ranges on the atlas: light relief, thin brown peaks */
+.map:not(.terrain-mode) .mountain {
+    fill: #ece2cb;
+    stroke: #7a6650;
+    stroke-width: 0.6;
 }

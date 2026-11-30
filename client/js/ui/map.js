@@ -15,9 +15,11 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Outer share of the foreign lands that fades into the paper. */
 const EDGE_FADE_SHARE = 0.3;
 /** Every sea, in the country and around it: one light blue. */
-const SEA = '#bcd2dc';
-/** Colour of foreign land (faded like the factions). */
-const FOREIGN_LAND = '#a39a83';
+const SEA = '#b7d2dc';
+/** Mountain ranges: a soft brown, like the relief shading of an atlas. */
+const RANGE = '#d3c3a1';
+/** Colour of foreign land: the plain cream of an atlas's other countries. */
+const FOREIGN_LAND = '#ece2c8';
 /** Id of the group holding the whole map (there is one map per page). */
 const CONTENT_ID = 'map-content';
 
@@ -46,6 +48,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     /** Mountain icons of each range's path. */
     const mountainsOf = new Map();
     let borderLayer = el('g', { class: 'borders' });
+    let bandLayer = el('g', { class: 'bands' });
+    let nameLayer = el('g', { class: 'faction-names' });
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
@@ -78,7 +82,10 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         // Impassable provinces have no owner: always show their terrain
         // All seas are the same light blue (here and around the country)
         if (province.terrain === 'sea') return SEA;
-        return paleInk(mode === 'terrain' || !terrain.passable ? terrain.color : map.factions[province.owner].color);
+        // Political view: the flat, muted colours of a printed atlas
+        if (mode !== 'terrain' && terrain.passable) return atlasInk(map.factions[province.owner].color);
+        if (province.terrain === 'range') return RANGE;
+        return paleInk(terrain.color);
     }
 
     /** Draw (or redraw) the whole map. */
@@ -152,7 +159,11 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             if (p.terrain === 'sea') waveLayer.append(waveTexture(path.getAttribute('d')));
 
             if (p.isCapital) {
-                markerLayer.append(el('circle', { class: 'capital-marker', cx: p.center[0], cy: p.center[1], r: 9 }));
+                // A capital: a red disc with a dark star (as on an atlas)
+                markerLayer.append(
+                    el('circle', { class: 'capital-marker', cx: p.center[0], cy: p.center[1], r: 8 }),
+                    el('path', { class: 'capital-star', d: starPath(p.center, 5.6) }),
+                );
                 const label = el('text', { class: 'province-label', x: p.center[0], y: p.center[1] - 16 });
                 label.textContent = p.name;
                 markerLayer.append(label);
@@ -164,21 +175,31 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         const fade = edgeFade(map, foreign.ring);
         const content = el('g', { id: CONTENT_ID });
         borderLayer = el('g', { class: 'borders' });
+        bandLayer = el('g', { class: 'bands' });
+        nameLayer = el('g', { class: 'faction-names' });
         drawBorders();
         content.append(
             foreignLayer(foreign.cells),
             provinceLayer,
             waveLayer,
+            graticule(map, foreign.ring),
+            bandLayer,
             borderLayer,
             iconLayer,
             overlayLayer,
+            seaNames(
+                map,
+                foreign.cells.filter((c) => c.sea),
+            ),
+            nameLayer,
             markerLayer,
             targetLayer,
             effectLayer,
             unitLayer,
             fade.overlay,
         );
-        fade.defs.append(hatching(), wavePattern());
+        fade.defs.append(wavePattern());
+        container.classList.toggle('terrain-mode', mode === 'terrain');
         svg.replaceChildren(fade.defs, content);
         onSelect?.(null);
     }
@@ -307,30 +328,76 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     }
 
     /**
-     * Province borders, drawn once each (not as outlines of the provinces):
-     * oxblood front lines between factions, blue-grey coasts, a dash-dot
-     * frontier, grey dots inside a faction, none between seas.
+     * Province borders, drawn once each (not as outlines of the provinces),
+     * as on a printed atlas: thin dark lines between factions and on the
+     * frontier, blue-grey coasts, grey dots inside a faction, none between
+     * seas. Inside each faction's border, a band of its colour; inside the
+     * country's frontier, a teal band (clipped to the territory, so each
+     * band stays on its own side). And the factions' names.
      */
     function drawBorders() {
         const lines = borderLines(map, outlinesById);
         // One element per border (not one long path): the browser skips
-        // those out of view when zoomed in, which keeps panning smooth.
-        // Front lines and coasts get a soft glow under them (a wider,
-        // transparent copy: no blur filter, which would slow panning).
-        const glowing = new Set(['faction', 'coast']);
+        // those out of view when zoomed in, which keeps panning smooth
         borderLayer.replaceChildren(
-            ...['internal', 'coast', 'frontier', 'solid', 'faction'].flatMap((kind) =>
-                lines[kind].flatMap((d) => [
-                    ...(glowing.has(kind) ? [el('path', { class: `border-${kind}-glow`, d })] : []),
-                    el('path', { class: `border-${kind}`, d }),
-                ]),
+            ...['internal', 'coast', 'solid', 'frontier', 'faction'].flatMap((kind) =>
+                lines[kind].map((d) => el('path', { class: `border-${kind}`, d })),
             ),
         );
+        // Bands: per faction, its borders with other factions, clipped to it
+        const defs = el('defs');
+        const bands = [];
+        const outline = (ids) =>
+            ids
+                .map(
+                    (id) =>
+                        `M${outlinesById
+                            .get(id)
+                            .map((pt) => pt.join(','))
+                            .join('L')}Z`,
+                )
+                .join('');
+        const clip = (id, ids) => {
+            const c = el('clipPath', { id });
+            c.append(el('path', { d: outline(ids) }));
+            defs.append(c);
+            return `url(#${id})`;
+        };
+        const land = map.provinces.filter((q) => q.owner >= 0);
+        for (const f of map.factions) {
+            const own = land.filter((q) => q.owner === f.id).map((q) => q.id);
+            const d = lines.runs
+                .filter((r) => r.kind === 'faction' && [r.a, r.b].some((id) => map.provinces[id].owner === f.id))
+                .map((r) => r.d)
+                .join('');
+            if (!own.length || !d) continue;
+            bands.push(el('path', { class: 'band', d, stroke: bandInk(f.color), 'clip-path': clip(`${CONTENT_ID}-band-${f.id}`, own) }));
+        }
+        // The country's frontier: a teal band inside
+        const frontier = lines.runs
+            .filter((r) => r.kind === 'frontier')
+            .map((r) => r.d)
+            .join('');
+        if (frontier)
+            bands.push(
+                el('path', {
+                    class: 'band band-frontier',
+                    d: frontier,
+                    'clip-path': clip(
+                        `${CONTENT_ID}-band-country`,
+                        land.map((q) => q.id),
+                    ),
+                }),
+            );
+        bandLayer.replaceChildren(defs, ...bands);
+        nameLayer.replaceChildren(...factionNames(map, outlinesById));
     }
 
     /** Switch between political (owners) and terrain colouring. */
     function setMode(newMode) {
         mode = newMode;
+        // Terrain view: the hand-drawn terrain icons and waves (CSS)
+        container.classList.toggle('terrain-mode', mode === 'terrain');
         if (!map) return;
         for (const p of map.provinces) paths.get(p.id).setAttribute('fill', fillFor(p));
     }
@@ -367,6 +434,171 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             return selectedId;
         },
     };
+}
+
+/** Atlas colours: the faded ink, muted further and lightened with the paper. */
+const ATLAS = { paper: [0xe6, 0xdc, 0xc4], mix: 0.42 };
+const mixed = (hex, [r2, g2, b2], t) =>
+    `#${[1, 3, 5]
+        .map((i, c) =>
+            Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - t) + [r2, g2, b2][c] * t)
+                .toString(16)
+                .padStart(2, '0'),
+        )
+        .join('')}`;
+
+/** A faction's colour on the atlas (political view). */
+export function atlasInk(hex) {
+    return mixed(fadedInk(hex), ATLAS.paper, ATLAS.mix);
+}
+
+/** The band along a faction's borders: its colour, deeper. */
+function bandInk(hex) {
+    return mixed(fadedInk(hex), [0x3a, 0x30, 0x26], 0.12);
+}
+
+/**
+ * Faint graticule (lines of latitude and longitude), slightly curved like
+ * a map projection's, over the whole map and the foreign lands.
+ */
+function graticule(map, ring) {
+    const [x0, y0, x1, y1] = [-ring, -ring, map.width + ring, map.height + ring];
+    const f = (n) => n.toFixed(1);
+    let d = '';
+    // Parallels: bowed downwards
+    for (let y = y0 + 40; y < y1; y += 125) d += `M${f(x0)},${f(y)}Q${f((x0 + x1) / 2)},${f(y + 45)} ${f(x1)},${f(y)}`;
+    // Meridians: closing in towards the north
+    const cx = map.width / 2;
+    for (let x = x0 + 30; x < x1; x += 160) d += `M${f(cx + (x - cx) * 0.86)},${f(y0)}L${f(x)},${f(y1)}`;
+    return el('path', { class: 'graticule', d });
+}
+
+/**
+ * The factions' names, in spaced capitals, as on an atlas: each the largest
+ * that lies entirely on its own faction's land (trying the provinces'
+ * centres and a few angles), so none spills over another territory.
+ */
+function factionNames(map, outlines) {
+    const out = [];
+    for (const f of map.factions) {
+        const own = map.provinces.filter((p) => p.owner === f.id);
+        if (!own.length) continue;
+        const polys = own.map((p) => {
+            const poly = outlines.get(p.id) ?? p.polygon;
+            const xs = poly.map((q) => q[0]);
+            const ys = poly.map((q) => q[1]);
+            return { poly, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+        });
+        const ownsPoint = ([x, y]) =>
+            polys.some(({ poly, box }) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3] && inPolygon([x, y], poly));
+        const name = f.name.toUpperCase();
+        // Size of the text: width per letter (with its spacing) and height
+        const widthOf = (size) => name.length * size * 1.12;
+        /** Does a label at (x, y), angle a, size s lie entirely on the faction's land? */
+        const fits = (x, y, a, size) => {
+            const [c, s2] = [Math.cos(a), Math.sin(a)];
+            const half = widthOf(size) / 2;
+            for (let t = -1; t <= 1; t += 0.125)
+                for (const v of [-0.45, 0, 0.45]) {
+                    const [u, w] = [t * half, v * size];
+                    if (!ownsPoint([x + u * c - w * s2, y + u * s2 + w * c])) return false;
+                }
+            return true;
+        };
+        // Candidates: the centres of its provinces (the most central first),
+        // a few angles; keep the largest label that fits
+        const [mx, my] = [own.reduce((s3, p) => s3 + p.center[0], 0) / own.length, own.reduce((s3, p) => s3 + p.center[1], 0) / own.length];
+        const spots = [
+            [mx, my],
+            ...own.map((p) => p.center).sort((p, q) => Math.hypot(p[0] - mx, p[1] - my) - Math.hypot(q[0] - mx, q[1] - my)),
+        ].slice(0, 14);
+        let best = null;
+        for (let size = 34; size >= 9 && !best; size -= 2.5)
+            for (const [x, y] of spots) {
+                for (const a of [0, -0.25, 0.25, -0.5, 0.5])
+                    if (fits(x, y, a, size)) {
+                        best = { x, y, a, size };
+                        break;
+                    }
+                if (best) break;
+            }
+        if (!best) continue;
+        const label = el('text', {
+            class: 'faction-name',
+            x: best.x.toFixed(1),
+            y: best.y.toFixed(1),
+            'font-size': best.size.toFixed(1),
+            fill: bandInk(f.color),
+            transform: `rotate(${((best.a * 180) / Math.PI).toFixed(1)} ${best.x.toFixed(1)} ${best.y.toFixed(1)})`,
+        });
+        label.textContent = name;
+        out.push(label);
+    }
+    return out;
+}
+
+/** A five-pointed star centred on a point. */
+function starPath([cx, cy], r) {
+    const pts = Array.from({ length: 10 }, (_, i) => {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rr = i % 2 ? r * 0.42 : r;
+        return `${(cx + Math.cos(a) * rr).toFixed(1)},${(cy + Math.sin(a) * rr).toFixed(1)}`;
+    });
+    return `M${pts.join('L')}Z`;
+}
+
+/** Ray casting. */
+function inPolygon([x, y], poly) {
+    let isIn = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [xi, yi] = poly[i];
+        const [xj, yj] = poly[j];
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) isIn = !isIn;
+    }
+    return isIn;
+}
+
+/** Names of the larger seas, in spaced italic capitals. */
+function seaNames(map, foreignSeas = []) {
+    const layer = el('g', { class: 'sea-names' });
+    const seas = map.provinces.filter((p) => p.terrain === 'sea');
+    const areaOf = (poly) => {
+        let a = 0;
+        for (let i = 0; i < poly.length; i++) {
+            const [x0, y0] = poly[i];
+            const [x1, y1] = poly[(i + 1) % poly.length];
+            a += x0 * y1 - x1 * y0;
+        }
+        return Math.abs(a) / 2;
+    };
+    // Seas connected by water (side by side, or through the foreign seas
+    // around the country: outlines sharing points) are one body of water:
+    // one name for it, the largest sea's
+    const water = [
+        ...seas.map((p) => ({ key: `s${p.id}`, polygon: p.polygon })),
+        ...foreignSeas.map((c, i) => ({ key: `f${i}`, polygon: c.polygon })),
+    ];
+    const parent = new Map(water.map((w) => [w.key, w.key]));
+    const root = (k) => (parent.get(k) === k ? k : root(parent.get(k)));
+    const at = new Map();
+    for (const w of water)
+        for (const pt of w.polygon) {
+            const k = String(pt);
+            if (!at.has(k)) at.set(k, w.key);
+            else if (root(at.get(k)) !== root(w.key)) parent.set(root(at.get(k)), root(w.key));
+        }
+    const bodies = new Map();
+    for (const p of seas) bodies.set(root(`s${p.id}`), [...(bodies.get(root(`s${p.id}`)) ?? []), p]);
+    for (const body of bodies.values()) {
+        const areas = body.map((p) => areaOf(p.polygon));
+        const total = areas.reduce((a, b) => a + b, 0);
+        if (total < 9000) continue;
+        const largest = body[areas.indexOf(Math.max(...areas))];
+        const label = el('text', { class: 'sea-name', x: largest.center[0], y: largest.center[1] });
+        label.textContent = largest.name.toUpperCase();
+        layer.append(label);
+    }
+    return layer;
 }
 
 /** Share of paper blended into the provinces' colours, so borders read on them. */
@@ -434,11 +666,10 @@ export function fadedInk(hex) {
  */
 function foreignLayer(cells) {
     const layer = el('g', { class: 'foreign' });
-    const land = fadedInk(FOREIGN_LAND);
     for (const c of cells) {
         const d = `M${c.polygon.map((pt) => pt.map((n) => n.toFixed(1)).join(',')).join('L')}Z`;
-        layer.append(el('path', { class: c.sea ? 'foreign-sea' : 'foreign-land', d, fill: c.sea ? SEA : land }));
-        layer.append(c.sea ? waveTexture(d) : el('path', { class: 'foreign-hatch', d, fill: `url(#${CONTENT_ID}-hatch)` }));
+        layer.append(el('path', { class: c.sea ? 'foreign-sea' : 'foreign-land', d, fill: c.sea ? SEA : FOREIGN_LAND }));
+        if (c.sea) layer.append(waveTexture(d));
     }
     return layer;
 }
@@ -497,7 +728,8 @@ export function borderLines(map, outlines) {
         if (pa.owner >= 0 && pb.owner >= 0) return 'faction';
         return 'solid';
     };
-    const out = { internal: [], coast: [], faction: [], frontier: [], solid: [] };
+    // (and every run with its kind and the provinces on either side)
+    const out = { internal: [], coast: [], faction: [], frontier: [], solid: [], runs: [] };
     for (const p of cells) {
         const s = outlines.get(p.id);
         const n = s.length;
@@ -508,7 +740,11 @@ export function borderLines(map, outlines) {
         let run = null;
         const flush = () => {
             const kind = run && (run.with === -1 || run.with > p.id) ? kindOf(p.id, run.with) : null;
-            if (kind) out[kind].push(`M${run.pts.join('L')}`);
+            if (kind) {
+                const d = `M${run.pts.join('L')}`;
+                out[kind].push(d);
+                out.runs.push({ d, kind, a: p.id, b: run.with });
+            }
             run = null;
         };
         for (let j = 0; j < n; j++) {
@@ -827,19 +1063,6 @@ function mountainIcons(range, seed) {
         group.append(el('path', { class: 'mountain', d }));
     }
     return group;
-}
-
-/** Fine diagonal ink lines, for foreign land. */
-function hatching() {
-    const pattern = el('pattern', {
-        id: `${CONTENT_ID}-hatch`,
-        width: 7,
-        height: 7,
-        patternUnits: 'userSpaceOnUse',
-        patternTransform: 'rotate(45)',
-    });
-    pattern.append(el('line', { x1: 0, y1: 0, x2: 0, y2: 7, class: 'hatch-line' }));
-    return pattern;
 }
 
 /**
