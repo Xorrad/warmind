@@ -7,8 +7,8 @@
  *   GET  /api/build             version, commit, test sessions allowed
  *   GET  /api/health            the API and the database answer
  *   GET  /api/auth/challenge    anti-bot challenge to solve before registering
- *   POST /api/auth/register     { username, password, challenge, nonce, website }
- *   POST /api/auth/login        { username, password, website }
+ *   POST /api/auth/register     { username, password, challenge, nonce, remember, website }
+ *   POST /api/auth/login        { username, password, remember, website }
  *   POST /api/auth/logout
  *   GET  /api/auth/me           the logged-in user, or 401
  *   GET  /api/save              { data, version, updatedAt }

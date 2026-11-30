@@ -71,7 +71,50 @@ describe('auth API', () => {
         await c.post('/api/auth/logout', {});
         await c.post('/api/auth/login', { username: 'fixation', password: 'correct horse battery' });
         expect(c.cookie).not.toBe(before);
-        expect(c.cookie).toMatch(/^warmind_sid=[0-9a-f]{64}$/);
+        expect(c.cookie).toMatch(/^warmind_session=[0-9a-f]{64}$/);
+    });
+
+    it('remembers the login for 30 days only when asked', async () => {
+        await register(srv.client(), 'remembered');
+        const login = (remember) =>
+            srv.client().post('/api/auth/login', { username: 'remembered', password: 'correct horse battery', remember });
+        const days = (setCookie) => (Date.parse(/expires=([^;]+)/i.exec(setCookie)[1]) - Date.now()) / 86_400_000;
+        // Remembered: a cookie that outlives the browser, for 30 days
+        const kept = await login(true);
+        expect(days(kept.setCookie)).toBeGreaterThan(29);
+        // Not remembered (the default): a browser-session cookie
+        const brief = await login(false);
+        expect(brief.setCookie).not.toMatch(/expires=|max-age=/i);
+        expect(
+            (await srv.client().post('/api/auth/login', { username: 'remembered', password: 'correct horse battery' })).setCookie,
+        ).not.toMatch(/expires=/i);
+    });
+
+    it('ends a session that is not remembered a day after the last visit', async () => {
+        const remembered = srv.client();
+        await register(remembered, 'longstay');
+        const brief = srv.client();
+        await brief.post('/api/auth/login', { username: 'longstay', password: 'correct horse battery', remember: false });
+        expect((await brief.get('/api/auth/me')).status).toBe(200);
+        srv.now = new Date(Date.now() + 25 * 3600_000);
+        try {
+            expect((await brief.get('/api/auth/me')).status).toBe(401);
+            expect((await remembered.get('/api/auth/me')).status).toBe(200);
+        } finally {
+            srv.now = null;
+        }
+    });
+
+    it('is not fooled by the cookie of the Node.js version, and clears it', async () => {
+        const c = srv.client();
+        await register(c, 'migrated');
+        const headers = { Cookie: `warmind.sid=s%3Aold-session.signature; ${c.cookie}` };
+        const me = await c.get('/api/auth/me', headers);
+        expect(me.status).toBe(200);
+        const login = await c.post('/api/auth/login', { username: 'migrated', password: 'correct horse battery' }, headers);
+        expect(login.headers.getSetCookie().some((h) => /^warmind\.sid=;.*expires=/i.test(h) || /^warmind\.sid=deleted/i.test(h))).toBe(
+            true,
+        );
     });
 
     it('refuses taken (case-insensitive) usernames', async () => {
