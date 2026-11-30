@@ -19,9 +19,9 @@
  * and foreign land are impassable; existing roads are cheaper, so new
  * links follow them (one road serves several places, with junctions and
  * crossroads, rather than parallel roads). Only the new stretches are
- * drawn. They are straightened where the land allows (no snaking), then
- * smoothed, with a slight hand-drawn jitter. A link is dropped when there
- * is no way, or only a long detour (around a sea).
+ * drawn: they follow the route's cells (winding with the land), smoothed,
+ * with a slight hand-drawn jitter. A link is dropped when there is no
+ * way, or only a long detour (around a sea).
  */
 
 import { Delaunay } from 'd3-delaunay';
@@ -45,8 +45,6 @@ const ROAD_REUSE = 0.45;
  * neighbours at most `reach` apart (map units).
  */
 const LOOPS = { highway: { factor: 1.6, reach: Infinity }, medium: { factor: 2, reach: 170 }, small: { factor: 2.4, reach: 75 } };
-/** Straightening: a straight stretch may cost this much more than the route it replaces. */
-const STRAIGHT_SLACK = 1.12;
 /** Hand-drawn jitter: largest sideways offset (map units). */
 const JITTER = 0.9;
 
@@ -133,7 +131,7 @@ export function settlementsOf(map) {
         const finish = (endAt, endIndex) => {
             const piece = cells.slice(start.index, endIndex + 1);
             // (a stretch from a place to a road right by it may be nothing)
-            const line = straighten(piece, start.at, endAt, grid, onCell);
+            const line = routeLine(piece, start.at, endAt, grid.nx);
             const length = line.reduce((sum, q, n) => sum + (n ? Math.hypot(q[0] - line[n - 1][0], q[1] - line[n - 1][1]) : 0), 0);
             if (length >= 2) {
                 const rng = createRng(`${map.seed}:road:${roads.length}`);
@@ -334,51 +332,18 @@ function route(grid, a, b, onCell) {
     return cells.reverse();
 }
 
-/**
- * A stretch of route as a polyline: from `a` to `b` through its cells, with
- * the corners that are not needed taken out (string pulling): a straight
- * line replaces a run of cells when it crosses only passable land, no
- * other road, and costs at most STRAIGHT_SLACK times as much. So roads go
- * straight across plains and only bend for the land.
- */
-function straighten(cells, a, b, grid, onCell) {
-    const { nx, cost } = grid;
-    const pts = [a, ...cells.slice(1, -1).map((k) => [((k % nx) + 0.5) * CELL, (Math.floor(k / nx) + 0.5) * CELL]), b];
-    if (pts.length <= 2) return pts;
-    // Cost of the route from point 0 to each point
-    const along = [0];
-    for (let i = 1; i < pts.length; i++) {
-        const k = cells[Math.min(i, cells.length - 1)];
-        along.push(along[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) * cost[k]);
-    }
-    const own = new Set(cells);
-    /** Cost of a straight line, or Infinity if it crosses a blocked cell or another road. */
-    const lineCost = (p, q) => {
-        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-        const n = Math.max(1, Math.ceil(len / (CELL / 3)));
-        let total = 0;
-        for (let s = 0; s <= n; s++) {
-            const [x, y] = [p[0] + ((q[0] - p[0]) * s) / n, p[1] + ((q[1] - p[1]) * s) / n];
-            const k = Math.floor(y / CELL) * nx + Math.floor(x / CELL);
-            if (cost[k] === Infinity || (onCell[k] >= 0 && !own.has(k))) return Infinity;
-            total += (cost[k] * len) / (n + 1);
-        }
-        return total;
-    };
-    const out = [pts[0]];
-    let i = 0;
-    while (i < pts.length - 1) {
-        let j = pts.length - 1;
-        while (j > i + 1 && lineCost(pts[i], pts[j]) > (along[j] - along[i]) * STRAIGHT_SLACK) j--;
-        out.push(pts[j]);
-        i = j;
-    }
-    return out;
+/** A stretch of route as a polyline: its exact ends, and every other cell centre between. */
+function routeLine(cells, a, b, nx) {
+    const mid = cells
+        .slice(1, -1)
+        .filter((_, i) => i % 2 === 1)
+        .map((k) => [((k % nx) + 0.5) * CELL, (Math.floor(k / nx) + 0.5) * CELL]);
+    return [a, ...mid, b];
 }
 
 /** A polyline smoothed (corners rounded), its ends kept, rounded to 0.1. */
 function smoothRoute(line) {
-    return chaikin(line, 3).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
+    return chaikin(line, 2).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]);
 }
 
 /**
