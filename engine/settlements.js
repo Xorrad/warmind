@@ -6,9 +6,9 @@
  * Settlements: exactly one per land province: its capital (in the
  * middle, drawn by map.js), or else a town (some) or a village (most),
  * placed inside the province away from its middle (where its units stand)
- * and from the others. Each town and village has a name. The foreign
- * provinces bordering the country have one too (`foreign: true`, province
- * -1), linked to the same road network.
+ * and from the others. Each town and village has a name. Every foreign
+ * province has one too (`foreign: true`, province -1), out to the map's
+ * edge, linked to the same road network.
  *
  * Links, in three classes (as on an atlas): highways (red) join the
  * capitals; medium roads (two thin lines) bring the towns into that
@@ -54,6 +54,8 @@ const ROAD_REUSE = 0.45;
  * neighbours at most `reach` apart (map units).
  */
 const LOOPS = { highway: { factor: 1.6, reach: Infinity }, medium: { factor: 2, reach: 170 }, small: { factor: 2.4, reach: 75 } };
+/** A* heuristic: straight distance × this (1: plain land; above ROAD_REUSE: a little greedy). */
+const HEURISTIC = 1;
 /** Routing cost of crossing a river where no road crosses it yet (a new bridge). */
 const RIVER_CROSSING = 12;
 /** Hand-drawn jitter: largest sideways offset (map units). */
@@ -206,24 +208,29 @@ function generateSettlements(map) {
     /** Length of the way by road between two places, or Infinity beyond `limit`. */
     const roadDistance = (i, j, limit) => {
         const [from, to] = [cellOf(settlements[i].at), cellOf(settlements[j].at)];
-        const dist = new Map([[from, 0]]);
+        const { best: dist, stamp } = grid.scratch;
+        const run = ++grid.scratch.run;
+        dist[from] = 0;
+        stamp[from] = run;
         const open = new Heap();
         open.push(from, 0);
         while (open.size) {
             const k = open.pop();
-            const d = dist.get(k);
+            const d = dist[k];
             if (k === to) return d;
             if (d > limit) break;
-            const [x, y] = [k % grid.nx, Math.floor(k / grid.nx)];
+            const x = k % grid.nx;
+            const y = (k - x) / grid.nx;
             for (let dy = -1; dy <= 1; dy++)
                 for (let dx = -1; dx <= 1; dx++) {
                     const [x2, y2] = [x + dx, y + dy];
                     if ((!dx && !dy) || x2 < 0 || y2 < 0 || x2 >= grid.nx || y2 >= grid.ny) continue;
                     const n = y2 * grid.nx + x2;
                     if (onCell[n] < 0 && n !== to) continue;
-                    const nd = d + Math.hypot(dx, dy) * CELL;
-                    if (nd < (dist.get(n) ?? Infinity)) {
-                        dist.set(n, nd);
+                    const nd = d + (dx && dy ? Math.SQRT2 : 1) * CELL;
+                    if (stamp[n] !== run || nd < dist[n]) {
+                        stamp[n] = run;
+                        dist[n] = nd;
                         open.push(n, nd);
                     }
                 }
@@ -281,7 +288,7 @@ function placeName(rng, used, kind) {
  * anywhere else. Its origin (ox, oy) may be outside the map.
  */
 function costGrid(map) {
-    const foreign = foreignRing(map).cells.filter((c) => !c.sea && c.touchesCountry);
+    const foreign = foreignRing(map).cells.filter((c) => !c.sea);
     const shapes = [...map.provinces.filter((p) => p.terrain !== 'sea').map((p) => p.polygon), ...foreign.map((c) => c.polygon)];
     const xsAll = shapes.flatMap((poly) => poly.map((q) => q[0]));
     const ysAll = shapes.flatMap((poly) => poly.map((q) => q[1]));
@@ -331,7 +338,32 @@ function costGrid(map) {
     }
     const cellOf = ([x, y]) => Math.min(ny - 1, Math.max(0, gyOf(y))) * nx + Math.min(nx - 1, Math.max(0, gxOf(x)));
     const cellCentre = (k) => centreOf(k % nx, Math.floor(k / nx));
-    return { nx, ny, cost, province, rivers: riversOf(map).borders, cellOf, cellCentre, foreignCells: foreign };
+    // Connected stretches of land (a route between two never exists)
+    const area = new Int32Array(nx * ny).fill(-1);
+    for (let k0 = 0, next = 0; k0 < nx * ny; k0++) {
+        if (cost[k0] === Infinity || area[k0] >= 0) continue;
+        const stack = [k0];
+        area[k0] = next;
+        while (stack.length) {
+            const k = stack.pop();
+            const x = k % nx;
+            const y = (k - x) / nx;
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dx = -1; dx <= 1; dx++) {
+                    const [x2, y2] = [x + dx, y + dy];
+                    if (x2 < 0 || y2 < 0 || x2 >= nx || y2 >= ny) continue;
+                    const n = y2 * nx + x2;
+                    if (cost[n] === Infinity || area[n] >= 0) continue;
+                    if (dx && dy && (cost[y * nx + x2] === Infinity || cost[y2 * nx + x] === Infinity)) continue;
+                    area[n] = next;
+                    stack.push(n);
+                }
+        }
+        next++;
+    }
+    // Working arrays for the searches (see route())
+    const scratch = { best: new Float64Array(nx * ny), from: new Int32Array(nx * ny), stamp: new Uint32Array(nx * ny), run: 0 };
+    return { nx, ny, cost, province, area, rivers: riversOf(map).borders, cellOf, cellCentre, foreignCells: foreign, scratch };
 }
 
 /** The river border a step between two cells crosses (its borderKey), or null. */
@@ -349,43 +381,55 @@ function riverCrossed(grid, k, n) {
  * @returns {number[]|null} Its cells, from a to b.
  */
 function route(grid, a, b, onCell) {
-    const { nx, ny } = grid;
+    const { nx, ny, scratch } = grid;
     const cost = (k) => (onCell[k] >= 0 ? grid.cost[k] * ROAD_REUSE : grid.cost[k]);
-    const { cellOf } = grid;
-    const start = cellOf(a);
-    const goal = cellOf(b);
-    if (cost(start) === Infinity || cost(goal) === Infinity) return null;
+    const start = grid.cellOf(a);
+    const goal = grid.cellOf(b);
+    if (cost(start) === Infinity || cost(goal) === Infinity || grid.area[start] !== grid.area[goal]) return null;
     const [gx, gy] = [goal % nx, Math.floor(goal / nx)];
-    const h = (k) => Math.hypot((k % nx) - gx, Math.floor(k / nx) - gy) * ROAD_REUSE;
-    const best = new Map([[start, 0]]);
-    const from = new Map();
+    // (the straight distance: a little greedy where roads make it cheaper,
+    // which keeps the search small; routes are hardly worse)
+    const h = (k) => Math.hypot((k % nx) - gx, Math.floor(k / nx) - gy) * HEURISTIC;
+    // (best costs and the way back, in arrays reused from search to search:
+    // a cell counts only if its stamp is this search's)
+    const { best, from, stamp } = scratch;
+    const run = ++scratch.run;
+    best[start] = 0;
+    stamp[start] = run;
     const open = new Heap();
     open.push(start, h(start));
     while (open.size) {
         const k = open.pop();
         if (k === goal) break;
-        const [x, y] = [k % nx, Math.floor(k / nx)];
+        const x = k % nx;
+        const y = (k - x) / nx;
+        const ck = cost(k);
         for (let dy = -1; dy <= 1; dy++)
             for (let dx = -1; dx <= 1; dx++) {
                 if (!dx && !dy) continue;
                 const [x2, y2] = [x + dx, y + dy];
                 if (x2 < 0 || y2 < 0 || x2 >= nx || y2 >= ny) continue;
                 const n = y2 * nx + x2;
-                if (cost(n) === Infinity) continue;
+                const cn = cost(n);
+                if (cn === Infinity) continue;
                 // Diagonals must not cut a blocked corner
                 if (dx && dy && (cost(y * nx + x2) === Infinity || cost(y2 * nx + x) === Infinity)) continue;
-                const bridge = riverCrossed(grid, k, n) && !(onCell[k] >= 0 && onCell[n] >= 0) ? RIVER_CROSSING : 0;
-                const g = best.get(k) + Math.hypot(dx, dy) * (cost(k) + cost(n)) * 0.5 + bridge;
-                if (g < (best.get(n) ?? Infinity)) {
-                    best.set(n, g);
-                    from.set(n, k);
+                const bridge =
+                    grid.province[k] !== grid.province[n] && riverCrossed(grid, k, n) && !(onCell[k] >= 0 && onCell[n] >= 0)
+                        ? RIVER_CROSSING
+                        : 0;
+                const g = best[k] + (dx && dy ? Math.SQRT2 : 1) * (ck + cn) * 0.5 + bridge;
+                if (stamp[n] !== run || g < best[n]) {
+                    stamp[n] = run;
+                    best[n] = g;
+                    from[n] = k;
                     open.push(n, g + h(n));
                 }
             }
     }
-    if (!best.has(goal)) return null;
+    if (stamp[goal] !== run) return null;
     const cells = [goal];
-    while (cells.at(-1) !== start) cells.push(from.get(cells.at(-1)));
+    while (cells.at(-1) !== start) cells.push(from[cells.at(-1)]);
     return cells.reverse();
 }
 
