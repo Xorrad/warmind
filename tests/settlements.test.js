@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { generateMap, MAP_VERSION } from '../engine/mapgen.js';
-import { settlementsOf } from '../client/js/ui/settlements.js';
+import { settlementsOf } from '../engine/settlements.js';
 
 describe('settlements', () => {
     for (const seed of ['warmind', 'abc123', 'k3j9x']) {

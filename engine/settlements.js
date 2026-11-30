@@ -1,6 +1,7 @@
 /**
- * @file Towns, villages and the roads between them: drawn only (the game
- * knows nothing of them), seeded by the map, so a map always shows the same.
+ * @file Towns, villages and the roads between them, seeded by the map, so
+ * a map always has the same. Mostly drawn (map.js); the game uses the
+ * bridges: where a road crosses a river (see actions.js).
  *
  * Settlements: exactly one per land province: its capital (in the
  * middle, drawn by map.js), or else a town (some) or a village (most),
@@ -21,12 +22,15 @@
  * crossroads, rather than parallel roads). Only the new stretches are
  * drawn: they follow the route's cells (winding with the land), smoothed,
  * with a slight hand-drawn jitter. A link is dropped when there is no
- * way, or only a long detour (around a sea).
+ * way, or only a long detour (around a sea). Crossing a river is costly
+ * (a bridge): roads cross where another road already does, and keep to
+ * their bank otherwise. Every border a road crosses a river on is bridged.
  */
 
 import { Delaunay } from 'd3-delaunay';
-import { createRng } from '/engine/rng.js';
-import { NAME_PARTS } from '/engine/config.js';
+import { createRng } from './rng.js';
+import { NAME_PARTS } from './config.js';
+import { riversOf, borderKey } from './rivers.js';
 
 /** Chance that a province's settlement is a town (else a village), by terrain. */
 const TOWN_CHANCE = { plains: 0.2, city: 0.6, forest: 0.12, hills: 0.12, mountains: 0.06 };
@@ -45,6 +49,8 @@ const ROAD_REUSE = 0.45;
  * neighbours at most `reach` apart (map units).
  */
 const LOOPS = { highway: { factor: 1.6, reach: Infinity }, medium: { factor: 2, reach: 170 }, small: { factor: 2.4, reach: 75 } };
+/** Routing cost of crossing a river where no road crosses it yet (a new bridge). */
+const RIVER_CROSSING = 12;
 /** Hand-drawn jitter: largest sideways offset (map units). */
 const JITTER = 0.9;
 
@@ -53,11 +59,31 @@ const JITTER = 0.9;
  * @typedef {{ points: [number, number][], kind: 'highway'|'medium'|'small' }} Road
  */
 
+const cache = new Map();
+
 /**
- * @param {import('/engine/mapgen.js').GameMap} map
- * @returns {{ settlements: Settlement[], roads: Road[] }}
+ * The map's settlements, roads and bridges (computed once per map: owners
+ * do not matter). `bridges` holds the borders (borderKey) a road crosses a
+ * river on.
+ * @param {import('./mapgen.js').GameMap} map
+ * @returns {{ settlements: Settlement[], roads: Road[], bridges: Set<string> }}
  */
 export function settlementsOf(map) {
+    const key = `${map.seed}|${map.version}|${map.width}x${map.height}|${map.provinces.length}`;
+    if (!cache.has(key)) {
+        if (cache.size > 8) cache.delete(cache.keys().next().value);
+        cache.set(key, generateSettlements(map));
+    }
+    return cache.get(key);
+}
+
+/** Whether a road crosses the river between two provinces (a bridge). */
+export function bridgeBetween(map, a, b) {
+    return settlementsOf(map).bridges.has(borderKey(a, b));
+}
+
+function generateSettlements(map) {
+    // (land: every province a faction started with; conquests do not change it)
     const land = map.provinces.filter((p) => p.owner >= 0);
     const grid = costGrid(map);
 
@@ -90,6 +116,7 @@ export function settlementsOf(map) {
     // The network so far: which road is on each grid cell, and which
     // places are connected
     const onCell = new Int32Array(grid.nx * grid.ny).fill(-1);
+    const bridges = new Set();
     const all = new UnionFind(settlements.length);
     const roads = [];
     /** A place of each network (to join networks a road runs into). */
@@ -140,6 +167,10 @@ export function settlementsOf(map) {
                 roads.push({ points, kind });
                 roadNode.push(i);
                 for (const k of piece) if (onCell[k] < 0) onCell[k] = id;
+                for (let n = 1; n < piece.length; n++) {
+                    const crossed = riverCrossed(grid, piece[n - 1], piece[n]);
+                    if (crossed) bridges.add(crossed);
+                }
             }
             start = null;
         };
@@ -216,7 +247,7 @@ export function settlementsOf(map) {
         'small',
         MAX_DETOUR,
     );
-    return { settlements, roads };
+    return { settlements, roads, bridges };
 }
 
 /** A name for a town or village, in the style of the provinces'. */
@@ -242,6 +273,7 @@ function costGrid(map) {
     const nx = Math.ceil(map.width / CELL);
     const ny = Math.ceil(map.height / CELL);
     const cost = new Float32Array(nx * ny).fill(Infinity);
+    const province = new Int32Array(nx * ny).fill(-1);
     // Each cell: the terrain of the province around its centre
     for (const p of map.provinces) {
         if (p.terrain === 'range') continue;
@@ -254,7 +286,10 @@ function costGrid(map) {
                 gx <= Math.min(nx - 1, Math.floor(Math.max(...xs) / CELL));
                 gx++
             ) {
-                if (inside([(gx + 0.5) * CELL, (gy + 0.5) * CELL], p.polygon)) cost[gy * nx + gx] = c;
+                if (inside([(gx + 0.5) * CELL, (gy + 0.5) * CELL], p.polygon)) {
+                    cost[gy * nx + gx] = c;
+                    province[gy * nx + gx] = p.id;
+                }
             }
     }
     // Ranges: impassable wherever they lie (they are drawn over borders)
@@ -283,12 +318,21 @@ function costGrid(map) {
                 if (near) cost[gy * nx + gx] = Infinity;
             }
     }
-    return { nx, ny, cost };
+    return { nx, ny, cost, province, rivers: riversOf(map).borders };
+}
+
+/** The river border a step between two cells crosses (its borderKey), or null. */
+function riverCrossed(grid, k, n) {
+    const [a, b] = [grid.province[k], grid.province[n]];
+    if (a < 0 || b < 0 || a === b) return null;
+    const key = borderKey(a, b);
+    return grid.rivers.has(key) ? key : null;
 }
 
 /**
  * The cheapest route between two points over the grid (A*, 8 directions),
- * cells with a road (`onCell`) being cheaper.
+ * cells with a road (`onCell`) being cheaper, crossing a river costly
+ * unless a road already crosses there.
  * @returns {number[]|null} Its cells, from a to b.
  */
 function route(grid, a, b, onCell) {
@@ -318,7 +362,8 @@ function route(grid, a, b, onCell) {
                 if (cost(n) === Infinity) continue;
                 // Diagonals must not cut a blocked corner
                 if (dx && dy && (cost(y * nx + x2) === Infinity || cost(y2 * nx + x) === Infinity)) continue;
-                const g = best.get(k) + Math.hypot(dx, dy) * (cost(k) + cost(n)) * 0.5;
+                const bridge = riverCrossed(grid, k, n) && !(onCell[k] >= 0 && onCell[n] >= 0) ? RIVER_CROSSING : 0;
+                const g = best.get(k) + Math.hypot(dx, dy) * (cost(k) + cost(n)) * 0.5 + bridge;
                 if (g < (best.get(n) ?? Infinity)) {
                     best.set(n, g);
                     from.set(n, k);
@@ -389,12 +434,6 @@ function chaikin(line, passes) {
         line = out;
     }
     return line;
-}
-
-/** Path data of a road. */
-export function roadPath({ points }) {
-    const f = (n) => n.toFixed(1);
-    return `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}`;
 }
 
 /**

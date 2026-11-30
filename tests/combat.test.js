@@ -1,7 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { generateMap } from '../engine/mapgen.js';
 import { deployUnits, ownerOf, ownedMap } from '../engine/units.js';
-import { validateAction, applyAction, attackTargets, moveTargets, attackCost, possibleAttackers } from '../engine/actions.js';
+import {
+    validateAction,
+    applyAction,
+    attackTargets,
+    moveTargets,
+    attackCost,
+    possibleAttackers,
+    unbridgedRiver,
+} from '../engine/actions.js';
 import { unitPower, winChance, battleForces, resolveBattle, terrainModifier } from '../engine/combat.js';
 import { createRng } from '../engine/rng.js';
 import { COMBAT, TERRAINS, ACTION_COSTS, UNITS } from '../engine/config.js';
@@ -267,9 +275,11 @@ describe('attacks with several units', () => {
         expect(winChance(two.attackPower, two.defensePower)).toBeGreaterThan(winChance(one.attackPower, one.defensePower));
         expect(attackCost(1)).toBe(ACTION_COSTS.attack);
         expect(attackCost(3)).toBe(ACTION_COSTS.attack + 2 * ACTION_COSTS.attackExtraUnit);
+        // (twice as much if one of them crosses an unbridged river)
+        const across = [a, b].some((u) => unbridgedRiver(map, u.province, target));
         expect(validateAction(campaign, map, rich, { type: 'attack', unitIds: [a.id, b.id], to: target })).toEqual({
             ok: true,
-            cost: attackCost(2),
+            cost: attackCost(2, across),
         });
     });
 

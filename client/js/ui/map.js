@@ -10,8 +10,8 @@ import { movesLeft } from '/engine/units.js';
 import { foreignRing, withFrontier } from '/engine/foreign.js';
 import { createRng } from '/engine/rng.js';
 import { createMapFrame } from './map-frame.js';
-import { settlementsOf, roadPath } from './settlements.js';
-import { riversOf } from './rivers.js';
+import { settlementsOf } from '/engine/settlements.js';
+import { riversOf } from '/engine/rivers.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Outer share of the foreign lands that fades into the paper. */
@@ -52,6 +52,12 @@ function occupiedCells({ settlements, roads }) {
             for (let dy = -r; dy <= r; dy += CLEAR_CELL / 2) if (dx * dx + dy * dy <= r * r) mark(x + dx, y + dy);
     }
     return cells;
+}
+
+/** Path data of a road (or any polyline). */
+function roadPath({ points }) {
+    const f = (n) => n.toFixed(1);
+    return `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}`;
 }
 
 /** Half the gap between the two lines of a medium road (map units). */

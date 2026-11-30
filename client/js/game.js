@@ -18,7 +18,7 @@
  */
 
 import { TERRAINS, UNITS, ACTION_COSTS } from '/engine/config.js';
-import { validateAction, applyAction, moveTargets, attackTargets, attackCost, possibleAttackers } from '/engine/actions.js';
+import { validateAction, applyAction, moveTargets, attackTargets, attackCost, attackCostFor, possibleAttackers } from '/engine/actions.js';
 import { unitsIn, movesLeft } from '/engine/units.js';
 import { battleForces, winChance } from '/engine/combat.js';
 import { renderActionBar } from './ui/actions.js';
@@ -219,7 +219,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         });
         const evaluate = (ids) => {
             const forces = battleForces(c, map, ids, target.id);
-            return { forces, chance: winChance(forces.attackPower, forces.defensePower), cost: attackCost(Math.max(1, ids.length)) };
+            return { forces, chance: winChance(forces.attackPower, forces.defensePower), cost: attackCostFor(c, map, ids, target.id) };
         };
         battle.open({ map, province: target, candidates, selected: ticked, balance: actor().balance, evaluate }, (ids) => {
             const cost = run({ type: 'attack', unitIds: ids, to: target.id });
@@ -449,7 +449,12 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             for (const a of groupAttacks(units)) {
                 const f = battleForces(c, map, a.units, a.province);
                 const label = `⚔ ${Math.round(winChance(f.attackPower, f.defensePower) * 100)}%`;
-                targets.push({ province: a.province, kind: 'attack', label, affordable: attackCost(a.units.length) <= balance });
+                targets.push({
+                    province: a.province,
+                    kind: 'attack',
+                    label,
+                    affordable: attackCostFor(c, map, a.units, a.province) <= balance,
+                });
             }
         }
         view.showTargets(targets);

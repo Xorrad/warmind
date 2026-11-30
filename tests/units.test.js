@@ -117,7 +117,7 @@ describe('actions', () => {
         it('moves a unit to an own neighbour and charges the terrain cost', () => {
             const to = moveTargets(campaign, map, own.id)[0].province;
             const v = validateAction(campaign, map, rich, { type: 'move', unitId: own.id, to });
-            expect(v).toEqual({ ok: true, cost: moveCost(map.provinces[to]) });
+            expect(v).toEqual({ ok: true, cost: moveCost(map, own.province, map.provinces[to]) });
             const after = applyAction(campaign, { type: 'move', unitId: own.id, to });
             expect(after.units.find((u) => u.id === own.id).province).toBe(to);
             expect(campaign.units.find((u) => u.id === own.id).province).toBe(own.province); // pure

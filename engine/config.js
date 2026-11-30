@@ -116,9 +116,12 @@ export const UNITS = {
 /**
  * Action point cost of each action. Moving costs move × the terrain's
  * moveCost of the destination (mountains count double). An attack costs
- * attack, plus attackExtraUnit for each unit beyond the first.
+ * attack, plus attackExtraUnit for each unit beyond the first. Moving or
+ * attacking across a river where no road bridges it costs riverCrossing
+ * times as much (for an attack: if any unit crosses one).
  */
 export const ACTION_COSTS = {
+    riverCrossing: 2,
     move: 1,
     attack: 3,
     attackExtraUnit: 1,

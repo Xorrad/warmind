@@ -7,12 +7,18 @@
  *
  * Supported: move, attack, strengthen, merge, split. Relocate and
  * ceasefire come with diplomacy.
+ *
+ * Rivers: moving or attacking across a river (rivers.js) where no road
+ * bridges it (settlements.js) costs ACTION_COSTS.riverCrossing times as
+ * much.
  */
 
 import { TERRAINS, UNITS, ACTION_COSTS } from './config.js';
 import { addUnit, mergeUnits, splitSizes, strengthenUnit, ownerOf, movesLeft } from './units.js';
 import { resolveBattle } from './combat.js';
 import { createRng } from './rng.js';
+import { riverBetween } from './rivers.js';
+import { bridgeBetween } from './settlements.js';
 
 /**
  * Whether units may enter or be stationed in a province. Impassable
@@ -53,9 +59,21 @@ export function canMove(map, fromId, toId) {
  * @typedef {{ ok: true, cost: number } | { ok: false, reason: string, cost?: number }} Validation
  */
 
-/** Cost of moving into a province: base move cost × its terrain's moveCost. */
-export function moveCost(province) {
-    return ACTION_COSTS.move * (TERRAINS[province.terrain].moveCost ?? 1);
+/** Whether going between two provinces crosses a river that no road bridges. */
+export function unbridgedRiver(map, from, to) {
+    return riverBetween(map, from, to) && !bridgeBetween(map, from, to);
+}
+
+/**
+ * Cost of moving from a province into a neighbour: base move cost × the
+ * terrain's moveCost, × riverCrossing across an unbridged river.
+ * @param {import('./mapgen.js').GameMap} map
+ * @param {number} from Province id.
+ * @param {import('./mapgen.js').Province} to
+ */
+export function moveCost(map, from, to) {
+    const river = unbridgedRiver(map, from, to.id) ? ACTION_COSTS.riverCrossing : 1;
+    return ACTION_COSTS.move * (TERRAINS[to.terrain].moveCost ?? 1) * river;
 }
 
 /** Units taking part in an attack action. */
@@ -63,9 +81,25 @@ export function attackersOf(action) {
     return action.unitIds ?? [action.unitId];
 }
 
-/** Cost of an attack with `count` units. */
-export function attackCost(count) {
-    return ACTION_COSTS.attack + ACTION_COSTS.attackExtraUnit * Math.max(0, count - 1);
+/** Cost of an attack with `count` units (× riverCrossing if `acrossRiver`). */
+export function attackCost(count, acrossRiver = false) {
+    return (ACTION_COSTS.attack + ACTION_COSTS.attackExtraUnit * Math.max(0, count - 1)) * (acrossRiver ? ACTION_COSTS.riverCrossing : 1);
+}
+
+/**
+ * Cost of an attack by these units on a province: dearer if any of them
+ * crosses an unbridged river.
+ * @param {import('./units.js').Campaign} campaign
+ * @param {import('./mapgen.js').GameMap} map
+ * @param {number[]} unitIds
+ * @param {number} to Province id.
+ */
+export function attackCostFor(campaign, map, unitIds, to) {
+    const across = unitIds.some((id) => {
+        const unit = campaign.units.find((u) => u.id === id);
+        return unit && unbridgedRiver(map, unit.province, to);
+    });
+    return attackCost(Math.max(1, unitIds.length), across);
 }
 
 /**
@@ -87,7 +121,7 @@ function validateAttack(campaign, map, { faction, balance }, action) {
         if (!canMove(map, unit.province, to.id)) return { ok: false, reason: `${unit.name} is not next to ${to.name}.` };
         if (!movesLeft(unit)) return { ok: false, reason: `${unit.name} has already moved today.` };
     }
-    const cost = attackCost(ids.length);
+    const cost = attackCostFor(campaign, map, ids, to.id);
     if (cost > balance) return { ok: false, cost, reason: `Needs ${cost} AP, you have ${balance}.` };
     return { ok: true, cost };
 }
@@ -117,7 +151,7 @@ export function validateAction(campaign, map, { faction, balance }, action) {
             if (ownerOf(campaign, map, to.id) !== faction)
                 return { ok: false, reason: `${to.name} is held by another faction: it has to be attacked.` };
             if (!movesLeft(unit)) return { ok: false, reason: `${unit.name} has already moved today.` };
-            cost = moveCost(to);
+            cost = moveCost(map, unit.province, to);
             break;
         }
         case 'strengthen':
@@ -201,7 +235,7 @@ export function moveTargets(campaign, map, unitId) {
     return map.provinces[unit.province].neighbours
         .map((id) => map.provinces[id])
         .filter((p) => isPassable(p) && ownerOf(campaign, map, p.id) === unit.faction)
-        .map((p) => ({ province: p.id, cost: moveCost(p) }));
+        .map((p) => ({ province: p.id, cost: moveCost(map, unit.province, p) }));
 }
 
 /**
