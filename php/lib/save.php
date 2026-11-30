@@ -1,0 +1,168 @@
+<?php
+
+/**
+ * Saved games: the player's tasks, points ledger and campaign, stored as one
+ * JSON document per user.
+ *
+ *   GET  /api/save   { data, version, updatedAt }
+ *   POST /api/save   { data, version } -> { version, updatedAt }
+ *
+ * `version` is the version the client's data is based on (0 for the first
+ * save). If another save happened in between (another device), the answer
+ * is 409 with the current save instead of overwriting it.
+ *
+ * The browser settles the days (points, enemy turns) with the game engine.
+ * The server cannot replay the game, but it limits what a save may claim:
+ * the last settled day never goes back nor past the player's today, the
+ * points balance grows by at most MAX_POINTS_PER_DAY per newly settled day,
+ * and tasks cannot be dated in the future.
+ */
+
+declare(strict_types=1);
+
+/** Largest save accepted, in bytes (a busy campaign is well under 100 KB). */
+const MAX_SAVE_BYTES = 1024 * 1024;
+/** Clock difference tolerated on client timestamps (ms). */
+const SKEW_MS = 5 * 60 * 1000;
+/**
+ * Most points one settled day can give: base 5 + 0.2 per province (a map
+ * has fewer than 200 provinces) + completion bonus 5 (engine/config.js
+ * POINTS), with room to spare.
+ */
+const MAX_POINTS_PER_DAY = 60;
+
+/**
+ * Check the shape of a saved game; returns an error message or null.
+ * Saves are decoded as objects (stdClass), so that {} stays {} when saved.
+ */
+function validate_save(mixed $data): ?string
+{
+    if (!$data instanceof stdClass) return 'The save must be an object.';
+    if (!is_array($data->tasks ?? null)) return 'tasks must be a list.';
+    $ledger = $data->ledger ?? null;
+    if (!$ledger instanceof stdClass || !is_int($ledger->balance ?? null) && !is_float($ledger->balance ?? null)) {
+        return 'ledger.balance must be a number.';
+    }
+    $settled = $ledger->settledThrough ?? null;
+    if ($settled !== null && !(is_string($settled) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $settled))) {
+        return 'ledger.settledThrough must be a date or null.';
+    }
+    $campaign = property_exists($data, 'campaign') ? $data->campaign : false;
+    if ($campaign !== null && (!$campaign instanceof stdClass || !is_array($campaign->units ?? null) || !is_string($campaign->seed ?? null))) {
+        return 'campaign must be null or have a seed and units.';
+    }
+    if (isset($data->timeZone) && !is_string($data->timeZone)) return 'timeZone must be a string.';
+    return null;
+}
+
+/** The player's date today ("YYYY-MM-DD"), in their time zone (UTC if unknown). */
+function player_today(?string $timeZone, int $nowMs): string
+{
+    try {
+        $zone = new DateTimeZone($timeZone ?: 'UTC');
+    } catch (Exception) {
+        $zone = new DateTimeZone('UTC');
+    }
+    return (new DateTimeImmutable('@' . intdiv($nowMs, 1000)))->setTimezone($zone)->format('Y-m-d');
+}
+
+/** Whole days from date $a to date $b ("YYYY-MM-DD"). */
+function days_between(string $a, string $b): int
+{
+    return (int) round((strtotime("$b 12:00 UTC") - strtotime("$a 12:00 UTC")) / 86400);
+}
+
+/**
+ * Bring a save sent by a client within what the game allows (see the file
+ * comment). $stored is the current save, or null for a first save.
+ */
+function guard_save(stdClass $data, ?stdClass $stored, int $nowMs): stdClass
+{
+    $data = clone $data;
+    $limit = $nowMs + SKEW_MS;
+    $nowIso = gmdate('Y-m-d\TH:i:s', intdiv($nowMs, 1000)) . sprintf('.%03dZ', $nowMs % 1000);
+    $notFuture = function (mixed $iso) use ($limit, $nowIso) {
+        if (!is_string($iso)) return $iso;
+        $t = strtotime($iso);
+        return $t !== false && $t * 1000 > $limit ? $nowIso : $iso;
+    };
+    $data->tasks = array_map(function ($task) use ($notFuture) {
+        if (!$task instanceof stdClass) return $task;
+        $task = clone $task;
+        if (property_exists($task, 'createdAt')) $task->createdAt = $notFuture($task->createdAt);
+        if (isset($task->completedAt)) $task->completedAt = $notFuture($task->completedAt);
+        return $task;
+    }, $data->tasks);
+
+    // The last settled day: never back, never past today (the browser
+    // settles up to yesterday; today allows for a clock running ahead)
+    $today = player_today($data->timeZone ?? null, $nowMs);
+    $before = $stored->ledger->settledThrough ?? null;
+    $claimed = $data->ledger->settledThrough ?? null;
+    if ($claimed !== null && $claimed > $today) $claimed = $today;
+    if ($before !== null && ($claimed === null || $claimed < $before)) $claimed = $before;
+
+    // Points: a new game starts from zero; afterwards they grow only with
+    // newly settled days (spending lowers them, any amount)
+    $newDays = $before !== null && $claimed !== null ? max(0, days_between($before, $claimed)) : 0;
+    $max = $stored === null ? 0 : ($stored->ledger->balance ?? 0) + MAX_POINTS_PER_DAY * $newDays;
+
+    $data->ledger = (object) ['balance' => min($data->ledger->balance, $max), 'settledThrough' => $claimed];
+    return $data;
+}
+
+function save_row(PDO $db, int $userId): ?array
+{
+    return db_row($db, 'SELECT data, version, updated_at AS updatedAt FROM saves WHERE user_id = ?', [$userId]);
+}
+
+function save_view(?array $row): array
+{
+    return $row
+        ? ['data' => json_decode($row['data']), 'version' => (int) $row['version'], 'updatedAt' => $row['updatedAt']]
+        : ['data' => null, 'version' => 0, 'updatedAt' => null];
+}
+
+function save_load(PDO $db, array $config): never
+{
+    $user = require_user($db, $config);
+    json_response(200, save_view(save_row($db, (int) $user['id'])));
+}
+
+function save_store(PDO $db, array $config): never
+{
+    $user = require_user($db, $config);
+    $userId = (int) $user['id'];
+    $body = json_body(MAX_SAVE_BYTES + 64 * 1024, false);
+    $version = $body->version ?? null;
+    if (!is_int($version) || $version < 0) json_response(400, ['error' => 'version must be a whole number.']);
+    $data = $body->data ?? null;
+    $invalid = validate_save($data);
+    if ($invalid) json_response(400, ['error' => $invalid]);
+
+    $result = db_transaction($db, function () use ($db, $userId, $data, $version) {
+        $row = save_row($db, $userId);
+        $current = $row ? (int) $row['version'] : 0;
+        if ($current !== $version) return ['conflict' => true];
+        $json = json_encode(
+            guard_save($data, $row ? json_decode($row['data']) : null, now_ms()),
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION,
+        );
+        if (strlen($json) > MAX_SAVE_BYTES) return ['tooLarge' => true];
+        if ($row) {
+            db_run($db, "UPDATE saves SET data = ?, version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE user_id = ?", [
+                $json,
+                $userId,
+            ]);
+        } else {
+            db_run($db, 'INSERT INTO saves (user_id, data, version) VALUES (?, ?, 1)', [$userId, $json]);
+        }
+        return save_row($db, $userId);
+    });
+
+    if (isset($result['conflict'])) {
+        json_response(409, ['error' => 'Your game was saved elsewhere in the meantime.'] + save_view(save_row($db, $userId)));
+    }
+    if (isset($result['tooLarge'])) json_response(413, ['error' => 'This save is too large.']);
+    json_response(200, ['version' => (int) $result['version'], 'updatedAt' => $result['updatedAt']]);
+}
