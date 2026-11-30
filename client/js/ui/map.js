@@ -389,7 +389,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         nameLayer = el('g', { class: 'faction-names' });
         drawBorders();
         content.append(
-            foreignLayer(foreign.cells),
+            foreignLayer(foreign),
             provinceLayer,
             waveLayer,
             graticule(map, foreign.ring),
@@ -973,17 +973,29 @@ export function fadedInk(hex) {
 }
 
 /**
- * Foreign lands: neutral land hatched like foreign territory on old maps,
- * or sea where the map's edge is sea. Not clickable (clicks on them reach
- * the map as clicks on nothing).
- * @param {import('/engine/foreign.js').ForeignCell[]} cells
+ * Foreign lands: the neighbouring countries in their colours (no borders
+ * between their own provinces), their national borders (dash-dot, as on an
+ * atlas), coasts, and names; or sea where the map's edge is sea. Not
+ * clickable (clicks on them reach the map as clicks on nothing).
+ * @param {import('/engine/foreign.js').ForeignLands} foreign
  */
-function foreignLayer(cells) {
+function foreignLayer({ cells, countries, borders }) {
     const layer = el('g', { class: 'foreign' });
     for (const c of cells) {
         const d = `M${c.polygon.map((pt) => pt.map((n) => n.toFixed(1)).join(',')).join('L')}Z`;
-        layer.append(el('path', { class: c.sea ? 'foreign-sea' : 'foreign-land', d, fill: c.sea ? SEA : FOREIGN_LAND }));
+        const fill = c.sea ? SEA : (countries[c.country]?.color ?? FOREIGN_LAND);
+        // (each land province drawn a little larger in its own colour: no seam between them)
+        layer.append(el('path', { class: c.sea ? 'foreign-sea' : 'foreign-land', d, fill, stroke: c.sea ? 'none' : fill }));
         if (c.sea) layer.append(waveTexture(d));
+    }
+    const line = (points) => `M${points.map((pt) => pt.map((n) => n.toFixed(1)).join(',')).join('L')}`;
+    for (const points of borders.coast) layer.append(el('path', { class: 'foreign-coast', d: line(points) }));
+    for (const points of borders.national) layer.append(el('path', { class: 'foreign-border', d: line(points) }));
+    for (const country of countries) {
+        if (!country.label || !country.name) continue;
+        const label = el('text', { class: 'foreign-name', x: country.label[0].toFixed(1), y: country.label[1].toFixed(1) });
+        label.textContent = country.name.toUpperCase();
+        layer.append(label);
     }
     return layer;
 }

@@ -3,6 +3,11 @@
  * drawn only (no owner, no units, never part of the game). It keeps the
  * fade at the edges of the map sheet on land that does not matter.
  *
+ * The foreign land is shared out between a few neighbouring countries
+ * (grown from seeds over the provinces), each with a name and a colour:
+ * the map draws their national borders and coasts only. Their towns and
+ * roads are in settlements.js, their rivers in rivers.js.
+ *
  * They continue the real provinces. Each province on the edge of the map
  * gets a twin beyond it, whose site is its own site reflected across that
  * edge: between two reflected sites, the Voronoi border is the reflection
@@ -21,21 +26,58 @@
 import { Delaunay } from 'd3-delaunay';
 import { createRng } from './rng.js';
 import { cellSites, jaggedCells } from './mapgen.js';
+import { NAME_PARTS } from './config.js';
 
 /** Width of the ring, as a share of the map's smaller side. */
 export const RING_SHARE = 0.45;
 
-/**
- * @typedef {object} ForeignCell
- * @property {[number, number][]} polygon In map coordinates (beyond the map's own edges).
- * @property {boolean} sea
- */
+/** Foreign land provinces per neighbouring country (about), and their number. */
+const PROVINCES_PER_COUNTRY = 90;
+const COUNTRIES = [4, 8];
+/** Muted atlas colours for the neighbouring countries. */
+export const COUNTRY_COLORS = ['#e6d7b5', '#d7dcbd', '#e8cfc2', '#d3d9d6', '#e2d1dc', '#dcd0b3', '#cfdcc6', '#e9dcc3'];
 
 /**
+ * @typedef {object} ForeignCell
+ * @property {number} id Index in `cells`.
+ * @property {[number, number][]} polygon In map coordinates (beyond the map's own edges).
+ * @property {[number, number]} center
+ * @property {boolean} sea
+ * @property {number[]} neighbours Foreign cells sharing a border.
+ * @property {boolean} touchesCountry Whether it borders the country.
+ * @property {number} country Its neighbouring country (index), -1 at sea.
+ *
+ * @typedef {object} ForeignCountry
+ * @property {string} name
+ * @property {string} color
+ * @property {[number, number]|null} label Where to write its name (near the country), if anywhere.
+ *
+ * @typedef {object} ForeignLands
+ * @property {number} ring Width of the foreign lands around the map.
+ * @property {ForeignCell[]} cells
+ * @property {[number, number][][]} frontier Version 1 maps: the jagged frontier along the map's edges.
+ * @property {ForeignCountry[]} countries
+ * @property {{ national: [number, number][][], coast: [number, number][][] }} borders
+ *   Lines between two countries, and between foreign land and sea.
+ */
+
+const cache = new Map();
+
+/**
+ * The foreign lands around a map (computed once per map).
  * @param {import('./mapgen.js').GameMap} map
- * @returns {{ ring: number, cells: ForeignCell[] }}
+ * @returns {ForeignLands}
  */
 export function foreignRing(map) {
+    const key = `${map.seed}|${map.version}|${map.width}x${map.height}|${map.provinces.length}`;
+    if (!cache.has(key)) {
+        if (cache.size > 8) cache.delete(cache.keys().next().value);
+        cache.set(key, generateForeign(map));
+    }
+    return cache.get(key);
+}
+
+function generateForeign(map) {
     const { width, height } = map;
     const ring = Math.round(Math.min(width, height) * RING_SHARE);
     const box = [-ring, -ring, width + ring, height + ring];
@@ -147,11 +189,158 @@ export function foreignRing(map) {
         }
         return Boolean(best?.sea);
     };
-    const foreign = [];
-    own.forEach((c, i) => c.national || foreign.push({ polygon: polygons[i], sea: c.sea }));
-    twins.forEach((t, i) => foreign.push({ polygon: polygons[own.length + i], sea: t.sea }));
-    outer.forEach((p, i) => foreign.push({ polygon: polygons[own.length + twins.length + i], sea: seaOf(p) }));
-    return { ring, cells: foreign.filter((c) => c.polygon.length >= 3), frontier };
+    // The foreign cells, by site
+    const bySite = new Map();
+    const cellsOut = [];
+    const add = (site, sea) => {
+        if (polygons[site].length < 3) return;
+        const cell = {
+            id: cellsOut.length,
+            polygon: polygons[site],
+            center: centroid(polygons[site]),
+            sea,
+            neighbours: [],
+            touchesCountry: false,
+            country: -1,
+        };
+        bySite.set(site, cell);
+        cellsOut.push(cell);
+    };
+    own.forEach((c, i) => c.national || add(i, c.sea));
+    twins.forEach((t, i) => add(own.length + i, t.sea));
+    outer.forEach((p, i) => add(own.length + twins.length + i, seaOf(p)));
+    for (const e of edges) {
+        if (e.cells.length !== 2) continue;
+        const [a, b] = e.cells.map((site) => bySite.get(site));
+        if (a && b) {
+            a.neighbours.push(b.id);
+            b.neighbours.push(a.id);
+        } else if (a || b) {
+            // A foreign cell and one of the country's
+            const other = a ? e.cells[1] : e.cells[0];
+            if (national(other)) (a ?? b).touchesCountry = true;
+        }
+    }
+    const countries = shareOut(
+        map,
+        cellsOut,
+        rng,
+        spacing,
+        own.filter((c) => c.national).map((c) => c.site),
+    );
+
+    // Borders drawn: between two countries, and coasts
+    const borders = { national: [], coast: [] };
+    for (const e of edges) {
+        if (e.cells.length !== 2) continue;
+        const [a, b] = e.cells.map((site) => bySite.get(site));
+        if (!a || !b || (a.sea && b.sea)) continue;
+        if (a.sea !== b.sea) borders.coast.push(e.line);
+        else if (a.country !== b.country) borders.national.push(e.line);
+    }
+    // (the country's own seas meet foreign land too: coasts)
+    const nationalSea = new Set(own.flatMap((c, i) => (c.national && c.sea ? [i] : [])));
+    for (const e of edges) {
+        if (e.cells.length !== 2) continue;
+        const [a, b] = e.cells;
+        const cell = bySite.get(a) ?? bySite.get(b);
+        const other = bySite.has(a) ? b : a;
+        if (cell && !cell.sea && nationalSea.has(other)) borders.coast.push(e.line);
+    }
+    return { ring, cells: cellsOut, frontier, countries, borders };
+}
+
+/**
+ * Share the foreign land out between a few countries: seeds spread around
+ * the country (farthest apart), each growing over the provinces next to
+ * its own, the nearest first, with a little noise for irregular borders.
+ * Each gets a name and a colour unlike its neighbours'.
+ * @returns {ForeignCountry[]}
+ */
+function shareOut(map, cells, rng, spacing, nationalSites) {
+    const land = cells.filter((c) => !c.sea);
+    if (!land.length) return [];
+    const count = Math.max(COUNTRIES[0], Math.min(COUNTRIES[1], Math.round(land.length / PROVINCES_PER_COUNTRY)));
+    // Seeds: among the provinces bordering the country, farthest apart
+    const near = land.filter((c) => c.touchesCountry);
+    const pool = near.length >= count ? near : land;
+    const seeds = [pool[Math.floor(rng.next() * pool.length)]];
+    while (seeds.length < count) {
+        let best = null;
+        for (const c of pool) {
+            const d = Math.min(...seeds.map((s) => Math.hypot(s.center[0] - c.center[0], s.center[1] - c.center[1])));
+            if (!best || d > best.d) best = { c, d };
+        }
+        if (!best || best.d < spacing) break;
+        seeds.push(best.c);
+    }
+    // Grow: nearest first (by centre distance along neighbours), noisy
+    const noise = new Map(land.map((c) => [c.id, rng.range(0.8, 1.25)]));
+    const dist = new Map();
+    const frontier = seeds.map((c, i) => {
+        c.country = i;
+        dist.set(c.id, 0);
+        return [0, c];
+    });
+    while (frontier.length) {
+        frontier.sort((x, y) => x[0] - y[0]);
+        const [d, c] = frontier.shift();
+        if (d > dist.get(c.id)) continue;
+        for (const n of c.neighbours) {
+            const m = cells[n];
+            if (m.sea) continue;
+            const nd = d + Math.hypot(m.center[0] - c.center[0], m.center[1] - c.center[1]) * noise.get(m.id);
+            if (nd < (dist.get(m.id) ?? Infinity)) {
+                dist.set(m.id, nd);
+                m.country = c.country;
+                frontier.push([nd, m]);
+            }
+        }
+    }
+    // Islands no country reached: the nearest seed's
+    for (const c of land)
+        if (c.country < 0) {
+            let best = 0;
+            for (let i = 1; i < seeds.length; i++)
+                if (
+                    Math.hypot(seeds[i].center[0] - c.center[0], seeds[i].center[1] - c.center[1]) <
+                    Math.hypot(seeds[best].center[0] - c.center[0], seeds[best].center[1] - c.center[1])
+                )
+                    best = i;
+            c.country = best;
+        }
+
+    // Colours: each its own if there are enough, never a neighbour's
+    const touching = seeds.map(() => new Set());
+    for (const c of land)
+        for (const n of c.neighbours) if (!cells[n].sea && cells[n].country !== c.country) touching[c.country].add(cells[n].country);
+    const colours = [];
+    for (let i = 0; i < seeds.length; i++) {
+        const taken = new Set([...touching[i]].map((j) => colours[j]).filter(Boolean));
+        const order = COUNTRY_COLORS.map((_, k) => COUNTRY_COLORS[(i + k) % COUNTRY_COLORS.length]);
+        colours.push(order.find((col) => !taken.has(col) && !colours.includes(col)) ?? order.find((col) => !taken.has(col)) ?? order[0]);
+    }
+    // Names, unlike the map's
+    const used = new Set([...map.provinces.map((p) => p.name), ...map.factions.map((f) => f.name)]);
+    const name = () => {
+        for (let t = 0; t < 30; t++) {
+            const n = rng.pick(NAME_PARTS.start) + rng.pick(NAME_PARTS.middle) + rng.pick(['ia', 'ania', 'ovia', 'land', 'mark', 'aria']);
+            if (!used.has(n)) {
+                used.add(n);
+                return n;
+            }
+        }
+        return '';
+    };
+    // Label: the middle of its provinces close to the country
+    const toCountry = (c) => Math.min(...nationalSites.map(([x, y]) => Math.hypot(x - c.center[0], y - c.center[1])));
+    return seeds.map((_, i) => {
+        const close = land.filter((c) => c.country === i && toCountry(c) < spacing * 2.6);
+        const label = close.length
+            ? [close.reduce((s, c) => s + c.center[0], 0) / close.length, close.reduce((s, c) => s + c.center[1], 0) / close.length]
+            : null;
+        return { name: name(), color: colours[i], label };
+    });
 }
 
 /**

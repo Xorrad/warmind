@@ -2687,11 +2687,39 @@ input[type='radio'] {
     pointer-events: none;
 }
 
-.foreign-land,
-.foreign-sea {
-    stroke: var(--map-stroke);
-    stroke-width: 0.6;
-    stroke-opacity: 0.3;
+.foreign-land {
+    stroke-width: 0.8;
+    stroke-linejoin: round;
+}
+
+/* Neighbouring countries: national borders (dash-dot, as on an atlas)
+   and coasts; no borders between their own provinces */
+.foreign-border,
+.foreign-coast {
+    fill: none;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.foreign-border {
+    stroke: #3a332b;
+    stroke-width: 1.5;
+    stroke-dasharray: 9 3 2 3;
+}
+
+.foreign-coast {
+    stroke: #5b7f8c;
+    stroke-width: 0.9;
+}
+
+.foreign-name {
+    font-family: var(--font-display);
+    font-size: 15px;
+    letter-spacing: 0.4em;
+    text-anchor: middle;
+    fill: #5c544a;
+    fill-opacity: 0.6;
+    pointer-events: none;
 }
 
 /* Provinces have no outline of their own: borders are drawn once each
