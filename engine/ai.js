@@ -14,7 +14,7 @@
  */
 
 import { AI, POINTS, TERRAINS } from './config.js';
-import { validateAction, applyAction, attackTargets, possibleAttackers } from './actions.js';
+import { validateAction, applyAction, attackTargets, possibleAttackers, moveCost } from './actions.js';
 import { battleForces, winChance } from './combat.js';
 import { ownerOf, refreshMoves } from './units.js';
 
@@ -37,23 +37,31 @@ function isFront(campaign, map, faction, provinceId) {
 }
 
 /**
- * First step from a province towards the nearest front province, through
- * the faction's own land, or null when there is no way.
+ * First step from a province towards the front province cheapest to reach
+ * (in action points: rivers without a bridge cost more), through the
+ * faction's own land, or null when there is no way.
  */
 function stepTowardsFront(campaign, map, faction, from) {
     const passableOwn = (id) => TERRAINS[map.provinces[id].terrain].passable && ownerOf(campaign, map, id) === faction;
     const firstStep = new Map([[from, null]]);
-    const queue = [from];
-    while (queue.length) {
-        const id = queue.shift();
+    const cost = new Map([[from, 0]]);
+    const done = new Set();
+    for (;;) {
+        // (few provinces: the cheapest open one, by a plain scan)
+        let id = null;
+        for (const [k, c] of cost) if (!done.has(k) && (id === null || c < cost.get(id))) id = k;
+        if (id === null) return null;
         if (id !== from && isFront(campaign, map, faction, id)) return firstStep.get(id);
+        done.add(id);
         for (const n of map.provinces[id].neighbours) {
-            if (firstStep.has(n) || !passableOwn(n)) continue;
-            firstStep.set(n, firstStep.get(id) ?? n);
-            queue.push(n);
+            if (done.has(n) || !passableOwn(n)) continue;
+            const c = cost.get(id) + moveCost(map, id, map.provinces[n]);
+            if (c < (cost.get(n) ?? Infinity)) {
+                cost.set(n, c);
+                firstStep.set(n, firstStep.get(id) ?? n);
+            }
         }
     }
-    return null;
 }
 
 /** The attack with the best odds the faction could make now. */

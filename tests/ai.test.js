@@ -87,7 +87,8 @@ describe('playFaction', () => {
         const front = (id) =>
             map.provinces[id].neighbours.some((n) => TERRAINS[map.provinces[n].terrain].passable && map.provinces[n].owner !== enemy.id);
         const inner = map.provinces.find((p) => p.owner === enemy.id && TERRAINS[p.terrain].passable && !front(p.id));
-        const c = only([unit({ id: 1, province: inner.id })], 1);
+        // (enough for a step across a river without a bridge, if it must)
+        const c = only([unit({ id: 1, province: inner.id })], 2);
         const { campaign, actions } = playFaction(c, map, enemy.id);
         expect(actions).toHaveLength(1);
         expect(actions[0]).toMatchObject({ type: 'move', unitId: 1 });

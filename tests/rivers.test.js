@@ -3,6 +3,7 @@ import { generateMap, MAP_VERSION } from '../engine/mapgen.js';
 import { riversOf, riverBetween, borderKey } from '../engine/rivers.js';
 import { settlementsOf, bridgeBetween } from '../engine/settlements.js';
 import { deployUnits } from '../engine/units.js';
+import { foreignRing } from '../engine/foreign.js';
 import { moveCost, unbridgedRiver, validateAction, attackCostFor, attackCost } from '../engine/actions.js';
 import { ACTION_COSTS, TERRAINS } from '../engine/config.js';
 
@@ -22,27 +23,54 @@ describe('rivers', () => {
         for (const lake of lakes) expect(lake.points.length).toBeGreaterThan(5);
     });
 
-    it('run along province borders, between land provinces', () => {
+    it('run along province borders, between land provinces (in the country)', () => {
         for (const river of rivers)
             for (let i = 1; i < river.points.length; i++) {
                 const [a, b] = [provincesAt.get(key(river.points[i - 1])), provincesAt.get(key(river.points[i]))];
-                expect(a, 'a river point is a border point').toBeDefined();
+                // (abroad, or on the frontier: foreign provinces, not the game's)
+                if (!a || !b || a.length < 2 || b.length < 2) continue;
                 const shared = a.filter((p) => b.includes(p));
+                if (shared.length < 2) continue;
                 expect(shared).toHaveLength(2);
                 for (const p of shared) expect(['sea', 'range']).not.toContain(p.terrain);
                 expect(borders.has(borderKey(shared[0].id, shared[1].id))).toBe(true);
             }
     });
 
-    it('end at the sea, the frontier or another river', () => {
+    it('end at the sea, abroad (a foreign sea or off the map) or in another river', () => {
         const riverPoints = new Set(rivers.flatMap((r) => r.points.map(key)));
+        const { cells } = foreignRing(map);
+        const foreignAt = new Map();
+        for (const c of cells) for (const q of c.polygon) foreignAt.set(key(q), [...(foreignAt.get(key(q)) ?? []), c]);
         for (const river of rivers) {
             const end = river.points.at(-1);
-            const at = provincesAt.get(key(end));
-            const isMouth = at.length === 1 || at.some((p) => p.terrain === 'sea');
+            const at = provincesAt.get(key(end)) ?? [];
+            const abroad = foreignAt.get(key(end)) ?? [];
+            const isMouth = at.some((p) => p.terrain === 'sea') || abroad.some((c) => c.sea) || at.length + abroad.length === 1;
             const joins = rivers.some((r) => r !== river && r.points.some((q) => key(q) === key(end)));
             expect(isMouth || (joins && riverPoints.has(key(end)))).toBe(true);
         }
+    });
+});
+
+describe('rivers and the foreign lands', () => {
+    it('flow out of the country and in from abroad on some maps', () => {
+        let out = 0;
+        let into = 0;
+        for (const seed of ['warmind', 'abc123', 'k3j9x', 'zz9']) {
+            const m = generateMap({ seed, version: MAP_VERSION });
+            const national = new Set(m.provinces.flatMap((p) => p.polygon.map(key)));
+            for (const r of riversOf(m).rivers) {
+                if (national.has(key(r.points[0])) && !national.has(key(r.points.at(-1)))) out++;
+                if (!national.has(key(r.points[0]))) into++;
+            }
+        }
+        expect(out).toBeGreaterThan(0);
+        expect(into).toBeGreaterThan(0);
+    });
+
+    it('only make the country\u2019s borders into river borders', () => {
+        for (const k of riversOf(map).borders) for (const id of k.split('|').map(Number)) expect(id).toBeGreaterThanOrEqual(0);
     });
 });
 
