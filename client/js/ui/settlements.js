@@ -2,10 +2,10 @@
  * @file Towns, villages and the roads between them: drawn only (the game
  * knows nothing of them), seeded by the map, so a map always shows the same.
  *
- * Settlements: the capitals (already marked by map.js), towns in some
- * provinces, one or two villages in most, placed inside the province away
- * from its middle (where its units stand) and from each other. Each town
- * and village has a name.
+ * Settlements: exactly one per land province: its capital (in the
+ * middle, drawn by map.js), or else a town (some) or a village (most),
+ * placed inside the province away from its middle (where its units stand)
+ * and from the others. Each town and village has a name.
  *
  * Links, in three classes (as on an atlas): highways (red) join the
  * capitals; medium roads (doubled lines) bring the towns into that network;
@@ -24,16 +24,8 @@ import { Delaunay } from 'd3-delaunay';
 import { createRng } from '/engine/rng.js';
 import { NAME_PARTS } from '/engine/config.js';
 
-/** Chance of a town in a province (besides capitals). */
-const TOWN_CHANCE = 0.14;
-/** Villages by terrain: chance of a first one, and of a second. */
-const VILLAGES = {
-    plains: [0.75, 0.35],
-    forest: [0.5, 0.12],
-    hills: [0.5, 0.15],
-    mountains: [0.3, 0],
-    city: [0.4, 0.1],
-};
+/** Chance that a province's settlement is a town (else a village), by terrain. */
+const TOWN_CHANCE = { plains: 0.2, city: 0.6, forest: 0.12, hills: 0.12, mountains: 0.06 };
 /** Route grid (map units per cell) and the cost of crossing each terrain. */
 const CELL = 8;
 const COST = { plains: 1, city: 1, forest: 1.7, hills: 2.2, mountains: 5 };
@@ -59,17 +51,13 @@ export function settlementsOf(map) {
     const settlements = [];
     const used = new Set(map.provinces.map((p) => p.name));
     for (const p of land) {
-        if (p.isCapital) settlements.push({ at: p.center, kind: 'capital', province: p.id, name: p.name });
-        const rng = createRng(`${map.seed}:settlements:${p.id}`);
-        const wanted = [];
-        if (!p.isCapital && rng.next() < TOWN_CHANCE) wanted.push('town');
-        const [first, second] = VILLAGES[p.terrain] ?? [0.5, 0.1];
-        if (rng.next() < first) wanted.push('village');
-        if (rng.next() < second) wanted.push('village');
-        for (const kind of wanted) {
-            const at = spot(p, rng, settlements, grid);
-            if (at) settlements.push({ at, kind, province: p.id, name: placeName(rng, used, kind) });
+        if (p.isCapital) {
+            settlements.push({ at: p.center, kind: 'capital', province: p.id, name: p.name });
+            continue;
         }
+        const rng = createRng(`${map.seed}:settlements:${p.id}`);
+        const kind = rng.next() < (TOWN_CHANCE[p.terrain] ?? 0.12) ? 'town' : 'village';
+        settlements.push({ at: spot(p, rng, settlements, grid), kind, province: p.id, name: placeName(rng, used, kind) });
     }
 
     // Candidate links: Delaunay neighbours, shortest first
@@ -319,22 +307,35 @@ export function roadPath({ points }) {
 }
 
 /**
- * A place for a settlement in a province: inside it, away from its border,
- * from its middle (the unit counter) and from the other settlements, on a
- * cell a road can reach.
+ * Room wanted around a settlement, from the best to the least: distance to
+ * the province's border, to its middle (the unit counter) and to the other
+ * settlements; then random tries with each.
+ */
+const ROOM = [
+    { edge: 9, middle: 18, apart: 22, tries: 40 },
+    { edge: 6, middle: 13, apart: 14, tries: 60 },
+    { edge: 3, middle: 8, apart: 8, tries: 80 },
+];
+
+/**
+ * A place for a province's settlement: inside it, with as much room as
+ * possible (ROOM), on a cell a road can reach. Every province gets one: in
+ * a tiny province, it may end up in the middle.
  */
 function spot(p, rng, placed, grid) {
     const box = boxOf(p.polygon);
     const edge = (pt) => Math.min(...p.polygon.map(([x, y]) => Math.hypot(x - pt[0], y - pt[1])));
     const reachable = ([x, y]) => grid.cost[Math.floor(y / CELL) * grid.nx + Math.floor(x / CELL)] < Infinity;
-    for (let attempt = 0; attempt < 40; attempt++) {
-        const pt = [rng.range(box[0], box[2]), rng.range(box[1], box[3])];
-        if (!inside(pt, p.polygon) || edge(pt) < 9 || !reachable(pt)) continue;
-        if (Math.hypot(pt[0] - p.center[0], pt[1] - p.center[1]) < 18) continue;
-        if (placed.some((s) => Math.hypot(s.at[0] - pt[0], s.at[1] - pt[1]) < 22)) continue;
-        return [Math.round(pt[0] * 10) / 10, Math.round(pt[1] * 10) / 10];
-    }
-    return null;
+    const round = (pt) => [Math.round(pt[0] * 10) / 10, Math.round(pt[1] * 10) / 10];
+    for (const room of ROOM)
+        for (let attempt = 0; attempt < room.tries; attempt++) {
+            const pt = [rng.range(box[0], box[2]), rng.range(box[1], box[3])];
+            if (!inside(pt, p.polygon) || edge(pt) < room.edge || !reachable(pt)) continue;
+            if (Math.hypot(pt[0] - p.center[0], pt[1] - p.center[1]) < room.middle) continue;
+            if (placed.some((s) => Math.hypot(s.at[0] - pt[0], s.at[1] - pt[1]) < room.apart)) continue;
+            return round(pt);
+        }
+    return round(p.center);
 }
 
 /** Union-find, with `split` to undo the last join of two sets (for a dropped link). */
