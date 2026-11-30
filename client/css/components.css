@@ -16,11 +16,16 @@
     overflow: hidden;
 }
 
-.map-print > svg {
+.map-slider {
     position: absolute;
-    display: block;
     transform-origin: 0 0;
     will-change: transform;
+}
+
+.map-slider > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .province {
@@ -1952,13 +1957,24 @@ input[type='radio'] {
     --sheet: #e3d3ae;
 }
 
-/* The print fades into the paper towards the edges of the sheet */
+/* The print fades into the paper towards the edges of the sheet: blank
+   paper laid over its edges (not a mask on the print, which the browser
+   would apply again on every frame of a drag; this overlay never moves,
+   so it is painted once) */
 .map-print {
     --fade: 56px;
+}
+
+.map-print::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-color: var(--sheet);
+    background-image: var(--paper-texture);
     mask-image:
-        linear-gradient(to right, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent),
-        linear-gradient(to bottom, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
-    mask-composite: intersect;
+        linear-gradient(to right, #000, transparent var(--fade), transparent calc(100% - var(--fade)), #000),
+        linear-gradient(to bottom, #000, transparent var(--fade), transparent calc(100% - var(--fade)), #000);
 }
 
 @media (max-width: 720px) {
@@ -1973,18 +1989,25 @@ input[type='radio'] {
     clip-path: var(--tear, none);
 }
 
-.map.pannable .map-print > svg {
+.map.pannable .map-slider > svg {
     cursor: grab;
 }
 
-.map.panning .map-print > svg {
+/* While the map moves under the pointer (drag, pinch, wheel: see
+   map-frame.js), its shapes take no pointer events: no hover to update and
+   repaint at every frame */
+.map.moving .map-slider > svg * {
+    pointer-events: none !important;
+}
+
+.map.panning .map-slider > svg {
     cursor: grabbing;
 }
 
 /* Faction colours are faded washes of ink: see fadedInk() in map.js */
 
 /* While the map is being drawn (its lands, rivers and roads take a moment) */
-.map.drawing::after {
+.map.drawing .map-print::before {
     content: 'Drawing the map…';
     position: absolute;
     inset: 0;
@@ -2494,6 +2517,8 @@ input[type='radio'] {
 
 .map-tooltip {
     position: absolute;
+    /* (its own layer: following the pointer repaints nothing else) */
+    will-change: transform;
     left: 0;
     top: 0;
     z-index: 5;
@@ -2624,7 +2649,7 @@ input[type='radio'] {
     color: var(--on-accent);
 }
 
-.map.magnifying .map-print > svg {
+.map.magnifying .map-slider > svg {
     cursor: crosshair;
 }
 
@@ -2771,16 +2796,16 @@ input[type='radio'] {
    the country's frontier (clipped to the territory: half of the stroke) */
 .band {
     fill: none;
-    stroke-width: 9;
+    stroke-width: 4.5;
     stroke-linejoin: round;
-    stroke-linecap: round;
+    stroke-linecap: butt;
     stroke-opacity: 0.75;
     pointer-events: none;
 }
 
 .band-frontier {
     stroke: #4f9a88;
-    stroke-width: 10;
+    stroke-width: 5;
     stroke-opacity: 0.85;
 }
 

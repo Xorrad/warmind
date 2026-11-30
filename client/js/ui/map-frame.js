@@ -32,9 +32,13 @@ const MARGIN_SHARE = 1.2;
  * when the slide would run past the extra or zoom too far.
  */
 const OVERSCAN = 0.35;
-/** Scales of the slid drawing beyond which it is redrawn (blurry or too small). */
-const MAX_STRETCH = 1.6;
-const MIN_STRETCH = 0.75;
+/**
+ * Scales of the slid drawing beyond which it is redrawn during a gesture
+ * (too blurry, or too small). Wide: a redraw takes a while, and the map is
+ * redrawn sharp once the gesture is over anyway.
+ */
+const MAX_STRETCH = 2.4;
+const MIN_STRETCH = 0.6;
 /** Wheel zooming counts as one gesture until it pauses this long (ms). */
 const WHEEL_SETTLE = 160;
 /** Zoom levels from which town and village names show. */
@@ -157,7 +161,12 @@ export function createMapFrame(container, svg, contentId) {
     // edge and the fade), drawn larger than it (OVERSCAN) so it can slide
     const print = h('div', { class: 'map-print' });
     container.insertBefore(print, svg);
-    print.append(svg);
+    // The drawing slides in a wrapper of its own: moving the <svg> itself
+    // (its transform) would make the browser lay out all its text again
+    // and repaint the whole map on every frame of a drag
+    const slider = h('div', { class: 'map-slider' });
+    print.append(slider);
+    slider.append(svg);
 
     /** Size the sheet: the whole area, minus the same margin on every side. */
     function fit() {
@@ -221,6 +230,18 @@ export function createMapFrame(container, svg, contentId) {
     const update = () => schedule(true);
     const slideTo = () => schedule(false);
     const settle = () => schedule(true);
+    /** Redraw after a gesture only if the drawing was scaled, or the view is near its edge. */
+    const settleIfNeeded = () => {
+        if (!drawn) return settle();
+        const scaled = Math.abs(drawn.w / view.w - 1) > 1e-6;
+        const [ox, oy] = [drawn.w * OVERSCAN * 0.5, drawn.h * OVERSCAN * 0.5];
+        const roomy =
+            view.x >= drawn.x - ox &&
+            view.y >= drawn.y - oy &&
+            view.x + view.w <= drawn.x + drawn.w + ox &&
+            view.y + view.h <= drawn.y + drawn.h + oy;
+        if (scaled || !roomy) settle();
+    };
 
     /** The view drawn into the SVG (with OVERSCAN around it). */
     let drawn = null;
@@ -230,7 +251,7 @@ export function createMapFrame(container, svg, contentId) {
         const [cw, ch] = [container.clientWidth, container.clientHeight];
         const [ox, oy] = [view.w * OVERSCAN, view.h * OVERSCAN];
         svg.setAttribute('viewBox', `${view.x - ox} ${view.y - oy} ${view.w + 2 * ox} ${view.h + 2 * oy}`);
-        Object.assign(svg.style, {
+        Object.assign(slider.style, {
             left: `${-cw * OVERSCAN}px`,
             top: `${-ch * OVERSCAN}px`,
             width: `${cw * (1 + 2 * OVERSCAN)}px`,
@@ -256,7 +277,10 @@ export function createMapFrame(container, svg, contentId) {
         const { cw, ch } = drawn;
         const tx = (drawn.x - ox - view.x) * (cw / view.w) + cw * OVERSCAN;
         const ty = (drawn.y - oy - view.y) * (ch / view.h) + ch * OVERSCAN;
-        svg.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+        // (a plain move by whole pixels when not zooming: the browser can
+        // then reuse the drawing as it is, without drawing it again)
+        slider.style.transform =
+            s === 1 ? `translate(${Math.round(tx)}px, ${Math.round(ty)}px)` : `translate(${tx}px, ${ty}px) scale(${s})`;
         chrome();
     }
 
@@ -312,16 +336,25 @@ export function createMapFrame(container, svg, contentId) {
 
     let lensOn = false;
     let lensAt = null;
+    /**
+     * Show or hide the glass, touching the page only when that changes
+     * (setting `hidden` again, even to the same value, makes the browser
+     * redo the map's layout and repaint it: on every pointer move, that is
+     * what made dragging stutter).
+     */
+    const showLens = (visible) => {
+        if (lens.hidden === visible) lens.hidden = !visible;
+    };
     function moveLens(e) {
         if (e) lensAt = [e.clientX, e.clientY];
         if (!lensOn || !lensAt || !size) {
-            lens.hidden = true;
+            showLens(false);
             return;
         }
         const r = container.getBoundingClientRect();
         const [cx, cy] = lensAt;
         if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) {
-            lens.hidden = true;
+            showLens(false);
             return;
         }
         // The glass shows LENS_SIZE px of screen as LENS_SIZE / LENS_ZOOM px
@@ -330,7 +363,7 @@ export function createMapFrame(container, svg, contentId) {
         lensView.setAttribute('viewBox', `${mx - span / 2} ${my - span / 2} ${span} ${span}`);
         lens.style.left = `${cx - r.left - LENS_SIZE / 2}px`;
         lens.style.top = `${cy - r.top - LENS_SIZE / 2}px`;
-        lens.hidden = false;
+        showLens(true);
     }
     lensToggle.addEventListener('click', () => {
         lensOn = !lensOn;
@@ -339,7 +372,15 @@ export function createMapFrame(container, svg, contentId) {
         moveLens();
     });
     svg.addEventListener('pointermove', moveLens);
-    svg.addEventListener('pointerleave', () => (lens.hidden = true));
+    svg.addEventListener('pointerleave', () => showLens(false));
+
+    /**
+     * While the map moves under the pointer (drag, pinch, wheel), its shapes
+     * take no pointer events (CSS, .moving): otherwise the browser updates
+     * which one is hovered at every frame, repaints them, and draws the map
+     * again, which is what made it stutter.
+     */
+    const moving = (on) => container.classList.toggle('moving', on);
 
     // Wheel: zoom around the pointer
     let wheelTimer = 0;
@@ -353,7 +394,11 @@ export function createMapFrame(container, svg, contentId) {
             zoomBy(Math.exp(-delta * 0.0018), toMap(e.clientX, e.clientY), true);
             // Redrawn sharp once the wheel pauses
             clearTimeout(wheelTimer);
-            wheelTimer = setTimeout(settle, WHEEL_SETTLE);
+            moving(true);
+            wheelTimer = setTimeout(() => {
+                moving(false);
+                settle();
+            }, WHEEL_SETTLE);
         },
         { passive: false },
     );
@@ -372,6 +417,7 @@ export function createMapFrame(container, svg, contentId) {
             const [a, b] = [...pointers.values()];
             pinch = { distance: Math.hypot(a[0] - b[0], a[1] - b[1]), view };
             drag = null;
+            moving(true);
         }
     });
     svg.addEventListener('pointermove', (e) => {
@@ -395,6 +441,7 @@ export function createMapFrame(container, svg, contentId) {
             drag.moving = true;
             svg.setPointerCapture(e.pointerId);
             container.classList.add('panning');
+            moving(true);
         }
         dragged = true;
         const r = container.getBoundingClientRect();
@@ -404,11 +451,14 @@ export function createMapFrame(container, svg, contentId) {
     });
     const release = (e) => {
         // The end of a drag or pinch: redraw the map sharp at its new view
-        if (dragged && (drag?.moving || pinch)) settle();
+        // (a drag only moved it: no need, unless it is near the end of the
+        // extra drawn around it)
+        if (dragged && (drag?.moving || pinch)) (pinch ? settle : settleIfNeeded)();
         pointers.delete(e.pointerId);
         if (pointers.size < 2) pinch = null;
         if (drag?.id === e.pointerId) drag = null;
         container.classList.remove('panning');
+        if (pointers.size === 0) moving(false);
     };
     svg.addEventListener('pointerup', release);
     svg.addEventListener('pointercancel', release);

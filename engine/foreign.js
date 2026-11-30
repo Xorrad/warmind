@@ -239,12 +239,13 @@ function generateForeign(map) {
         if (Boolean(a) !== Boolean(b)) {
             const cell = a ?? b;
             const other = a ? e.cells[1] : e.cells[0];
-            if (!cell.sea && national(other) && !own[other].sea) borders.frontier.push({ line: e.line, country: cell.country });
+            if (!cell.sea && national(other) && !own[other].sea)
+                borders.frontier.push({ line: e.line, country: cell.country, cell: cell.id });
             continue;
         }
         if (!a || !b || (a.sea && b.sea)) continue;
         if (a.sea !== b.sea) borders.coast.push(e.line);
-        else if (a.country !== b.country) borders.national.push({ line: e.line, countries: [a.country, b.country] });
+        else if (a.country !== b.country) borders.national.push({ line: e.line, countries: [a.country, b.country], cells: [a.id, b.id] });
     }
     // (the country's own seas meet foreign land too: coasts)
     const nationalSea = new Set(own.flatMap((c, i) => (c.national && c.sea ? [i] : [])));
