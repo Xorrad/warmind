@@ -12,6 +12,9 @@ import { generateMap, MAP_VERSION } from '/engine/mapgen.js';
 import { deployUnits, ownedMap } from '/engine/units.js';
 import { settleGame } from '/engine/turn.js';
 import { createMapView } from './ui/map.js';
+import { foreignRing } from '/engine/foreign.js';
+import { riversOf } from '/engine/rivers.js';
+import { settlementsOf } from '/engine/settlements.js';
 import { createGameController } from './game.js';
 import { createBattleDialog } from './ui/battle.js';
 import { createDispatchDialog } from './ui/dispatch.js';
@@ -60,7 +63,18 @@ const game = createGameController({
     battle: createBattleDialog(document.getElementById('battle-dialog')),
 });
 
-function load(seed) {
+/** Let the browser paint and handle input before going on (a new task, after a frame). */
+const breathe = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+/** The latest load (an older one still running stops when it sees a newer one). */
+let loading = 0;
+
+/**
+ * Load the map of a seed. The page (top bar, tasks) shows first; the map's
+ * lands, rivers and roads take a while (about a second) and are worked out
+ * in steps, the browser free to paint and answer in between.
+ */
+async function load(seed) {
+    const run = ++loading;
     seedInput.value = seed;
     if (session) {
         // Test sessions: keep the seed in the URL so a map can be shared
@@ -86,7 +100,18 @@ function load(seed) {
         store.update((s) => ({ ...s, campaign: { ...s.campaign, startedOn: dayKey(clockNow()) } }));
     }
     syncMap();
+    renderAll();
+    const mapEl = document.getElementById('map');
+    mapEl.classList.add('drawing');
+    for (const step of [foreignRing, riversOf, settlementsOf]) {
+        await breathe();
+        if (run !== loading) return;
+        step(baseMap);
+    }
+    await breathe();
+    if (run !== loading) return;
     view.render(map);
+    mapEl.classList.remove('drawing');
     settle();
     renderAll();
     game.refresh();

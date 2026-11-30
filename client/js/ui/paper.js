@@ -137,7 +137,9 @@ export function setupPaper(root = document) {
         for (const part of el.querySelectorAll(TABS)) resize.observe(part);
     };
     const scan = (node) => {
-        if (!(node instanceof Element)) return;
+        // (nothing torn inside a drawing: the map's thousands of SVG elements
+        // are not searched every time it is redrawn)
+        if (!(node instanceof Element) || node instanceof SVGElement) return;
         if (node.matches(SELECTOR)) watch(node);
         for (const el of node.querySelectorAll(SELECTOR)) watch(el);
     };

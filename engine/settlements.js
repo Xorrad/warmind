@@ -301,16 +301,32 @@ function costGrid(map) {
     const gxOf = (x) => Math.floor((x - ox) / CELL);
     const gyOf = (y) => Math.floor((y - oy) / CELL);
     const centreOf = (gx, gy) => [ox + (gx + 0.5) * CELL, oy + (gy + 0.5) * CELL];
-    /** Set every cell whose centre is inside a polygon. */
+    /**
+     * Set every cell whose centre is inside a polygon: row by row, between
+     * the points where the row's centre line crosses the outline (even-odd).
+     */
     const fill = (poly, c, id) => {
-        const xs = poly.map((q) => q[0]);
-        const ys = poly.map((q) => q[1]);
-        for (let gy = Math.max(0, gyOf(Math.min(...ys))); gy <= Math.min(ny - 1, gyOf(Math.max(...ys))); gy++)
-            for (let gx = Math.max(0, gxOf(Math.min(...xs))); gx <= Math.min(nx - 1, gxOf(Math.max(...xs))); gx++)
-                if (inside(centreOf(gx, gy), poly)) {
+        let [top, bottom] = [Infinity, -Infinity];
+        for (const q of poly) [top, bottom] = [Math.min(top, q[1]), Math.max(bottom, q[1])];
+        for (let gy = Math.max(0, gyOf(top)); gy <= Math.min(ny - 1, gyOf(bottom)); gy++) {
+            const y = oy + (gy + 0.5) * CELL;
+            const crossings = [];
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                const [xi, yi] = poly[i];
+                const [xj, yj] = poly[j];
+                if (yi > y !== yj > y) crossings.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+            }
+            crossings.sort((m, n) => m - n);
+            for (let k = 0; k + 1 < crossings.length; k += 2) {
+                // Cells whose centre x is in [left, right)
+                const from = Math.max(0, Math.ceil((crossings[k] - ox) / CELL - 0.5));
+                const to = Math.min(nx - 1, Math.ceil((crossings[k + 1] - ox) / CELL - 0.5) - 1);
+                for (let gx = from; gx <= to; gx++) {
                     cost[gy * nx + gx] = c;
                     province[gy * nx + gx] = id;
                 }
+            }
+        }
     };
     // Abroad (no province of the map: -1), then the country's provinces
     for (const c of foreign) fill(c.polygon, COST.foreign, -1);

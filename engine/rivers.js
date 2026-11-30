@@ -96,10 +96,16 @@ function generateRivers(map) {
 
     // The border network: points (by "x,y") with their provinces, and the
     // links between consecutive points of a polygon
-    const points = new Map(); // key -> { at, provinces: Set, next: Set }
+    const points = new Map(); // key -> { i, at, provinces: Set, next: Set }
+    const all = []; // the same, by number (i)
+    // (a number for a key: coordinates are rounded to 0.1, within ±50,000)
     const pointOf = (q) => {
-        const k = `${q[0]},${q[1]}`;
-        if (!points.has(k)) points.set(k, { key: k, at: q, provinces: new Set(), next: new Set() });
+        const k = (Math.round(q[0] * 10) + 500000) * 1000003 + Math.round(q[1] * 10) + 500000;
+        if (!points.has(k)) {
+            const pt = { key: k, i: all.length, at: q, provinces: new Set(), next: new Set() };
+            points.set(k, pt);
+            all.push(pt);
+        }
         return points.get(k);
     };
     for (const p of byId.values()) {
@@ -113,7 +119,8 @@ function generateRivers(map) {
             b.next.add(a.key);
         }
     }
-    const provincesOf = (pt) => [...pt.provinces].map((id) => byId.get(id));
+    // (what the searches ask of a point many times is worked out once, on it)
+    const provincesOf = (pt) => (pt.list ??= [...pt.provinces].map((id) => byId.get(id)));
     // A mouth: by the sea, or on the map's outer edge (one province only)
     const offMap = (pt) => pt.provinces.size === 1;
     /** The two land provinces either side of a link, or null if it is not a land border. */
@@ -129,9 +136,11 @@ function generateRivers(map) {
     // Foreign land near the country: the provinces bordering it, and theirs
     const near = new Set();
     for (const c of foreign.cells) if (c.touchesCountry && !c.sea) for (const id of [c.id, ...c.neighbours]) near.add(-1 - id);
-    const isSea = (pt) => provincesOf(pt).some((p) => p.terrain === 'sea');
+    const isSea = (pt) => (pt.sea ??= provincesOf(pt).some((p) => p.terrain === 'sea'));
     // (out of reach: abroad, beyond the foreign land near the country)
-    const farAbroad = (pt) => provincesOf(pt).every((p) => !p.national) && ![...pt.provinces].some((id) => near.has(id));
+    const farAbroad = (pt) => (pt.farAbroad ??= provincesOf(pt).every((p) => !p.national) && ![...pt.provinces].some((id) => near.has(id)));
+    /** The points a river may flow to from a point (links it may run along). */
+    const flowsOf = (pt) => (pt.flows ??= [...pt.next].map((k) => points.get(k)).filter((n) => canFlow(pt, n)));
 
     /**
      * Downstream: the shortest way along the borders from every point to a
@@ -140,50 +149,50 @@ function generateRivers(map) {
      * mountains (rivers go round them).
      * @returns {Map<string, string>} Point key -> the next point towards the mouth.
      */
-    const relief = (pt) => provincesOf(pt).reduce((sum, p) => sum + (RELIEF[p.terrain] ?? 0), 0) / pt.provinces.size;
+    const relief = (pt) => (pt.relief ??= provincesOf(pt).reduce((sum, p) => sum + (RELIEF[p.terrain] ?? 0), 0) / pt.provinces.size);
     const downstream = (start) => {
-        const dist = new Map();
-        const next = new Map();
+        const dist = new Float64Array(all.length).fill(Infinity);
+        const next = new Int32Array(all.length).fill(-1);
         const open = new Heap();
-        for (const pt of points.values()) {
+        for (const pt of all) {
             const d = start(pt);
             if (d === null) continue;
-            dist.set(pt.key, d);
-            open.push(pt.key, d);
+            dist[pt.i] = d;
+            open.push(pt.i, d);
         }
         while (open.size) {
-            const k = open.pop();
-            const here = points.get(k);
-            const d = dist.get(k);
-            for (const n of here.next) {
-                const pt = points.get(n);
-                if (start(pt) !== null || !canFlow(here, pt)) continue;
+            const i = open.pop();
+            const here = all[i];
+            const d = dist[i];
+            for (const pt of flowsOf(here)) {
+                if (start(pt) !== null) continue;
                 const step = Math.hypot(pt.at[0] - here.at[0], pt.at[1] - here.at[1]) * (1 + RELIEF_DETOUR * relief(pt));
-                if (d + step < (dist.get(n) ?? Infinity)) {
-                    dist.set(n, d + step);
-                    next.set(n, k);
-                    open.push(n, d + step);
+                if (d + step < dist[pt.i]) {
+                    dist[pt.i] = d + step;
+                    next[pt.i] = i;
+                    open.push(pt.i, d + step);
                 }
             }
         }
-        return { dist, next };
+        return {
+            /** Length of the way down from a point (undefined if there is none). */
+            distOf: (pt) => (dist[pt.i] === Infinity ? undefined : dist[pt.i]),
+            /** The next point down from a point, or null (a mouth, or no way). */
+            nextOf: (pt) => (next[pt.i] < 0 ? null : all[next[pt.i]]),
+        };
     };
     // The way down: to the sea, or out of the country into foreign land
     // further off (ABROAD) or off the map (OFF_MAP)...
     const main = downstream((pt) => (isSea(pt) ? 0 : offMap(pt) ? OFF_MAP : farAbroad(pt) ? ABROAD : null));
-    const dist = main.dist;
-    const down = main.next;
     // ... and from there on, to a sea or off the map (drawn only)
-    const beyondWay = downstream((pt) => (isSea(pt) || offMap(pt) ? 0 : null));
-    const beyond = beyondWay.next;
-    const beyondDist = beyondWay.dist;
+    const beyond = downstream((pt) => (isSea(pt) || offMap(pt) ? 0 : null));
     /** A river's course from a source: down to its mouth, or into a river already there. */
     const course = (source) => {
         const path = [source];
         const joined = () => path.length > 1 && onRiver.has(path.at(-1).key);
-        while (down.has(path.at(-1).key) && !joined()) path.push(points.get(down.get(path.at(-1).key)));
-        while (!joined() && !isSea(path.at(-1)) && !offMap(path.at(-1)) && beyond.has(path.at(-1).key))
-            path.push(points.get(beyond.get(path.at(-1).key)));
+        while (main.nextOf(path.at(-1)) && !joined()) path.push(main.nextOf(path.at(-1)));
+        while (!joined() && !isSea(path.at(-1)) && !offMap(path.at(-1)) && beyond.nextOf(path.at(-1)))
+            path.push(beyond.nextOf(path.at(-1)));
         return path;
     };
 
@@ -193,7 +202,7 @@ function generateRivers(map) {
         ranges.some(({ box }) => pt.at[0] > box[0] - 20 && pt.at[0] < box[2] + 20 && pt.at[1] > box[1] - 20 && pt.at[1] < box[3] + 20);
     const inCountry = (pt) => provincesOf(pt).some((p) => p.national);
     const candidates = [...points.values()].filter(
-        (pt) => inCountry(pt) && (dist.get(pt.key) ?? 0) >= MIN_RISE && (provincesOf(pt).some((p) => RELIEF[p.terrain]) || nearRange(pt)),
+        (pt) => inCountry(pt) && (main.distOf(pt) ?? 0) >= MIN_RISE && (provincesOf(pt).some((p) => RELIEF[p.terrain]) || nearRange(pt)),
     );
     for (let i = candidates.length - 1; i > 0; i--) {
         const j = Math.floor(rng.next() * (i + 1));
@@ -206,8 +215,28 @@ function generateRivers(map) {
     const rivers = [];
     const lakes = [];
     const borders = new Set();
-    const far = (pt) =>
-        rivers.every((r) => r.points.every((q, i) => i % 4 || Math.hypot(q[0] - pt.at[0], q[1] - pt.at[1]) > SOURCE_SPACING));
+    // Every 4th point of each river, filed by SOURCE_SPACING square: a new
+    // source must be at least that far from all of them
+    const spaced = new Map();
+    const square = (x, y) => Math.floor(x / SOURCE_SPACING) * 100003 + Math.floor(y / SOURCE_SPACING);
+    const far = (pt) => {
+        const [x, y] = pt.at;
+        for (let i = -1; i <= 1; i++)
+            for (let j = -1; j <= 1; j++)
+                for (const [qx, qy] of spaced.get(square(x + i * SOURCE_SPACING, y + j * SOURCE_SPACING)) ?? [])
+                    if (Math.hypot(qx - x, qy - y) <= SOURCE_SPACING) return false;
+        return true;
+    };
+    /** A river's points are taken: none can be a source, others join it there. */
+    const record = (path) => {
+        path.forEach((pt, i) => {
+            onRiver.add(pt.key);
+            if (i % 4) return;
+            const k = square(...pt.at);
+            if (!spaced.has(k)) spaced.set(k, []);
+            spaced.get(k).push(pt.at);
+        });
+    };
     for (const source of candidates) {
         if (rivers.length >= wanted) break;
         if (onRiver.has(source.key) || !far(source)) continue;
@@ -222,7 +251,7 @@ function generateRivers(map) {
             const pair = sides(path[i - 1], path[i]);
             if (pair && pair.every((id) => id >= 0)) borders.add(borderKey(pair[0], pair[1]));
         }
-        for (const pt of path) onRiver.add(pt.key);
+        record(path);
         // Some rise from a lake
         const lake = rng.next() < LAKE_SOURCES;
         rivers.push({ points: path.map((pt) => pt.at), lake });
@@ -232,7 +261,7 @@ function generateRivers(map) {
     // A few rising abroad, near the country, and flowing into it
     // (near: in a foreign province bordering the country, or next to one)
     const abroad = [...points.values()].filter(
-        (pt) => !inCountry(pt) && down.has(pt.key) && provincesOf(pt).every(isLand) && [...pt.provinces].some((id) => near.has(id)),
+        (pt) => !inCountry(pt) && main.nextOf(pt) && provincesOf(pt).every(isLand) && [...pt.provinces].some((id) => near.has(id)),
     );
     for (let i = abroad.length - 1; i > 0; i--) {
         const j = Math.floor(rng.next() * (i + 1));
@@ -254,7 +283,7 @@ function generateRivers(map) {
             const pair = sides(path[i - 1], path[i]);
             if (pair && pair.every((id) => id >= 0)) borders.add(borderKey(pair[0], pair[1]));
         }
-        for (const pt of path) onRiver.add(pt.key);
+        record(path);
         rivers.push({ points: path.map((pt) => pt.at), lake: false });
         inflowing++;
     }
@@ -264,7 +293,7 @@ function generateRivers(map) {
     const foreignLand = foreign.cells.filter((c) => !c.sea).length;
     const wantedAbroad = Math.round(foreignLand * RIVERS_PER_PROVINCE);
     const springs = [...points.values()].filter(
-        (pt) => !inCountry(pt) && provincesOf(pt).every(isLand) && (dist.get(pt.key) ?? beyondDist.get(pt.key) ?? 0) >= MIN_RISE,
+        (pt) => !inCountry(pt) && provincesOf(pt).every(isLand) && (main.distOf(pt) ?? beyond.distOf(pt) ?? 0) >= MIN_RISE,
     );
     for (let i = springs.length - 1; i > 0; i--) {
         const j = Math.floor(rng.next() * (i + 1));
@@ -284,7 +313,7 @@ function generateRivers(map) {
             const pair = sides(path[i - 1], path[i]);
             if (pair && pair.every((id) => id >= 0)) borders.add(borderKey(pair[0], pair[1]));
         }
-        for (const pt of path) onRiver.add(pt.key);
+        record(path);
         const lake = rng.next() < LAKE_SOURCES;
         rivers.push({ points: path.map((pt) => pt.at), lake });
         if (lake) lakes.push({ points: lakeOutline(source.at, rng) });
