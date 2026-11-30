@@ -2774,14 +2774,7 @@ input[type='radio'] {
     stroke-opacity: 0.85;
 }
 
-/* Mountain ranges: edges fading into the land around (halos), then
-   hand-drawn peaks */
-.range-halo {
-    fill: none;
-    stroke-linejoin: round;
-    pointer-events: none;
-}
-
+/* Mountain ranges: hand-drawn peaks */
 .mountains {
     pointer-events: none;
 }

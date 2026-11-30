@@ -285,17 +285,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             });
             paths.set(p.id, path);
             if (p.terrain === 'range') {
-                // Mountain ranges: no outline, their edge fades into what is
-                // around (halos of their own colour), then hand-drawn peaks
-                const d = path.getAttribute('d');
-                const colour = fillFor(p);
-                for (const [width, opacity] of [
-                    [14, 0.16],
-                    [7, 0.3],
-                ])
-                    overlayLayer.append(
-                        el('path', { class: 'range-halo', d, stroke: colour, 'stroke-width': width, 'stroke-opacity': opacity }),
-                    );
+                // Mountain ranges: no outline, hand-drawn peaks
                 const icons = mountainIcons(p, map.seed);
                 overlayLayer.append(path, icons);
                 // Kept over the range, even when it is brought to the front
