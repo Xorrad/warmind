@@ -164,7 +164,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     /** The units on the map (for the tooltip). */
     let unitsShown = [];
 
-    // Terrain view toggle, by the compass and ruler
+    // Terrain view toggle, with the zoom buttons
     const terrainToggle = document.createElement('button');
     terrainToggle.type = 'button';
     terrainToggle.className = 'map-terrain-toggle';
@@ -173,7 +173,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     terrainToggle.setAttribute('aria-pressed', 'false');
     terrainToggle.append(terrainIcon());
     terrainToggle.addEventListener('click', () => setMode(mode === 'terrain' ? 'political' : 'terrain'));
-    container.append(terrainToggle);
+    (container.querySelector('.map-zoom') ?? container).prepend(terrainToggle);
 
     // Tooltip on hover (mouse only: touch has the province card)
     const tooltip = document.createElement('div');

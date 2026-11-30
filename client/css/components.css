@@ -2468,20 +2468,8 @@ input[type='radio'] {
     font-family: var(--font);
 }
 
-/* Terrain view toggle: left of the compass and ruler, like the zoom buttons */
-.map-terrain-toggle {
-    position: absolute;
-    left: 16px;
-    bottom: 22px;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border: 0;
-    color: var(--ink);
-    cursor: pointer;
-}
-
-.map-terrain-toggle svg {
+/* Terrain view toggle: first of the map buttons (bottom right) */
+.map-zoom .map-terrain-toggle svg {
     width: 17px;
     height: 17px;
 }
@@ -2489,11 +2477,6 @@ input[type='radio'] {
 .map-terrain-toggle[aria-pressed='true'] {
     --sheet: var(--stamp-red);
     color: var(--on-accent);
-}
-
-/* (the compass and ruler move right, past the toggle) */
-.map > .map-furniture {
-    left: 58px;
 }
 
 /* ---------- Map tooltip ---------- */
