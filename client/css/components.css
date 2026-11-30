@@ -1983,6 +1983,20 @@ input[type='radio'] {
 
 /* Faction colours are faded washes of ink: see fadedInk() in map.js */
 
+/* While the map is being drawn (its lands, rivers and roads take a moment) */
+.map.drawing::after {
+    content: 'Drawing the map…';
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    letter-spacing: 0.12em;
+    color: var(--ink-muted);
+    pointer-events: none;
+}
+
 /* Paper printed over the whole map, plus a coffee ring and two burn
    marks, and its browned edges (clicks go through) */
 .map-paper {
