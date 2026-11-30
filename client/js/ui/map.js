@@ -80,14 +80,46 @@ export function offsetLine(points, d) {
 /** Radius kept clear of roads inside the sign of a town and a capital (map units). */
 const SIGN_HOLE = { town: 4.2, capital: 6 };
 
+/** Size of the buckets holes are filed in (map units). */
+const HOLE_BUCKET = 16;
+
+/**
+ * Circles filed by grid square, to find those near a segment quickly.
+ * @param {{ at: [number, number], r: number }[]} holes
+ */
+export function holeIndex(holes) {
+    const buckets = new Map();
+    const key = (i, j) => i * 100003 + j;
+    for (const h of holes) {
+        const [x, y] = h.at;
+        for (let i = Math.floor((x - h.r) / HOLE_BUCKET); i <= Math.floor((x + h.r) / HOLE_BUCKET); i++)
+            for (let j = Math.floor((y - h.r) / HOLE_BUCKET); j <= Math.floor((y + h.r) / HOLE_BUCKET); j++) {
+                const k = key(i, j);
+                if (!buckets.has(k)) buckets.set(k, []);
+                buckets.get(k).push(h);
+            }
+    }
+    return {
+        /** The circles that may touch the box from (x0, y0) to (x1, y1). */
+        near(x0, y0, x1, y1) {
+            const found = new Set();
+            for (let i = Math.floor(Math.min(x0, x1) / HOLE_BUCKET); i <= Math.floor(Math.max(x0, x1) / HOLE_BUCKET); i++)
+                for (let j = Math.floor(Math.min(y0, y1) / HOLE_BUCKET); j <= Math.floor(Math.max(y0, y1) / HOLE_BUCKET); j++)
+                    for (const h of buckets.get(key(i, j)) ?? []) found.add(h);
+            return found;
+        },
+    };
+}
+
 /**
  * A line with the parts inside some circles taken out (exactly, segment by
  * segment): the pieces left, each a polyline.
  * @param {[number, number][]} points
- * @param {{ at: [number, number], r: number }[]} holes
+ * @param {{ at: [number, number], r: number }[] | ReturnType<typeof holeIndex>} holes A list, or an index of them (faster, for many lines).
  * @returns {[number, number][][]}
  */
 export function cutOut(points, holes) {
+    const index = Array.isArray(holes) ? holeIndex(holes) : holes;
     const pieces = [];
     let current = null;
     for (let s = 1; s < points.length; s++) {
@@ -97,7 +129,7 @@ export function cutOut(points, holes) {
         if (!a) continue; // (a repeated point)
         // Parts of the segment (0..1) inside a hole
         const inside = [];
-        for (const { at, r } of holes) {
+        for (const { at, r } of index.near(p[0], p[1], q[0], q[1])) {
             const [fx, fy] = [p[0] - at[0], p[1] - at[1]];
             if (Math.min(Math.hypot(fx, fy), Math.hypot(q[0] - at[0], q[1] - at[1])) > r + Math.sqrt(a)) continue;
             const b = 2 * (fx * dx + fy * dy);
@@ -135,7 +167,7 @@ export function cutOut(points, holes) {
  */
 function roadLayer(roads, settlements) {
     const layer = el('g', { class: 'roads' });
-    const holes = settlements.filter((s) => SIGN_HOLE[s.kind]).map((s) => ({ at: s.at, r: SIGN_HOLE[s.kind] }));
+    const holes = holeIndex(settlements.filter((s) => SIGN_HOLE[s.kind]).map((s) => ({ at: s.at, r: SIGN_HOLE[s.kind] })));
     const path = (points) =>
         cutOut(points, holes)
             .map((piece) => roadPath({ points: piece }))
@@ -230,6 +262,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     let targetLayer = el('g', { class: 'targets' });
     let effectLayer = el('g', { class: 'effects' });
     let focusTimer = null;
+    /** Draws the terrain icons, until the terrain view first needs them (null once drawn). */
+    let drawIcons = null;
     /** Each province's town, village or capital (for the tooltip). */
     let placeOf = new Map();
     /** The units on the map (for the tooltip). */
@@ -336,8 +370,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         const places = settlementsOf(map);
         placeOf = new Map(places.settlements.map((s) => [s.province, s]));
         hideTooltip();
-        const occupied = occupiedCells(places);
-        const isClear = ([x, y]) => !occupied.has(`${Math.floor(x / CLEAR_CELL)},${Math.floor(y / CLEAR_CELL)}`);
+        const shapes = [];
+        const ranges = [];
         outlinesById.clear();
         mountainsOf.clear();
         // Overlays (mountain ranges) lie on top of the borders they follow
@@ -357,17 +391,16 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             });
             paths.set(p.id, path);
             if (p.terrain === 'range') {
-                // Mountain ranges: no outline, hand-drawn peaks
-                const icons = mountainIcons(p, map.seed);
+                // Mountain ranges: no outline, hand-drawn peaks (drawn with
+                // the terrain icons, see drawIcons)
+                const icons = el('g', { class: 'mountains' });
+                ranges.push([p, icons]);
                 // (and a dark outline, shown in the political view)
                 overlayLayer.append(path, icons, ...rangeOutline(p.id, path.getAttribute('d')));
                 // Kept over the range, even when it is brought to the front
                 mountainsOf.set(path, icons);
             } else provinceLayer.append(path);
-            // Terrain icons (trees, mountains, hills, grass), fading
-            // out towards the edges
-            const icons = terrainIcons(p, shape, map, isClear);
-            if (icons) iconLayer.append(icons);
+            shapes.push([p, shape]);
             // Seas: a faint texture of waves
             if (p.terrain === 'sea') waveLayer.append(waveTexture(path.getAttribute('d')));
 
@@ -412,6 +445,20 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             fade.overlay,
         );
         fade.defs.append(wavePattern(), rangeHatch());
+        // Terrain icons (trees, mountains, hills, grass), fading out towards
+        // the edges, clear of roads and settlements: only seen in the
+        // terrain view, so drawn the first time it shows (they take time)
+        drawIcons = () => {
+            drawIcons = null;
+            const occupied = occupiedCells(places);
+            const isClear = ([x, y]) => !occupied.has(`${Math.floor(x / CLEAR_CELL)},${Math.floor(y / CLEAR_CELL)}`);
+            for (const [p, shape] of shapes) {
+                const icons = terrainIcons(p, shape, map, isClear);
+                if (icons) iconLayer.append(icons);
+            }
+            for (const [p, group] of ranges) group.replaceChildren(...mountainIcons(p, map.seed).childNodes);
+        };
+        if (mode === 'terrain') drawIcons();
         container.classList.toggle('terrain-mode', mode === 'terrain');
         svg.replaceChildren(fade.defs, content);
         onSelect?.(null);
@@ -617,6 +664,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         container.classList.toggle('terrain-mode', mode === 'terrain');
         terrainToggle.setAttribute('aria-pressed', String(mode === 'terrain'));
         if (!map) return;
+        if (mode === 'terrain') drawIcons?.();
         for (const p of map.provinces) paths.get(p.id).setAttribute('fill', fillFor(p));
     }
 
