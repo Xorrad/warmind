@@ -28,12 +28,10 @@ import { createTask, updateTask, toggleDone, isDoneToday, dayKey } from '/engine
 import { estimateToday, completionGains } from '/engine/tick.js';
 
 const seedInput = /** @type {HTMLInputElement} */ (document.getElementById('seed'));
-const modeButton = document.getElementById('mode');
 /** The generated map, and the same map with the campaign's current owners. */
 let baseMap = null;
 let map = null;
 let mapCampaign = null;
-let mode = 'political';
 
 /** Recompute the displayed map when the campaign (owners) changed. */
 function syncMap() {
@@ -307,11 +305,6 @@ document.getElementById('regenerate').addEventListener('click', () => load(seedI
 document.getElementById('random').addEventListener('click', () => load(Math.random().toString(36).slice(2, 8)));
 seedInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') load(seedInput.value.trim() || 'warmind');
-});
-modeButton.addEventListener('click', () => {
-    mode = mode === 'political' ? 'terrain' : 'political';
-    modeButton.textContent = mode === 'political' ? 'Terrain view' : 'Political view';
-    view.setMode(mode);
 });
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) game.clear();

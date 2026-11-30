@@ -159,6 +159,55 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     let targetLayer = el('g', { class: 'targets' });
     let effectLayer = el('g', { class: 'effects' });
     let focusTimer = null;
+    /** Each province's town, village or capital (for the tooltip). */
+    let placeOf = new Map();
+    /** The units on the map (for the tooltip). */
+    let unitsShown = [];
+
+    // Terrain view toggle, by the compass and ruler
+    const terrainToggle = document.createElement('button');
+    terrainToggle.type = 'button';
+    terrainToggle.className = 'map-terrain-toggle';
+    terrainToggle.title = 'Terrain view';
+    terrainToggle.setAttribute('aria-label', 'Terrain view');
+    terrainToggle.setAttribute('aria-pressed', 'false');
+    terrainToggle.append(terrainIcon());
+    terrainToggle.addEventListener('click', () => setMode(mode === 'terrain' ? 'political' : 'terrain'));
+    container.append(terrainToggle);
+
+    // Tooltip on hover (mouse only: touch has the province card)
+    const tooltip = document.createElement('div');
+    tooltip.className = 'map-tooltip';
+    tooltip.setAttribute('role', 'tooltip');
+    tooltip.hidden = true;
+    container.append(tooltip);
+    let tooltipId = null;
+    const hideTooltip = () => {
+        tooltip.hidden = true;
+        tooltipId = null;
+    };
+    svg.addEventListener('pointermove', (e) => {
+        if (e.pointerType !== 'mouse' || !map || container.classList.contains('panning') || e.buttons) return hideTooltip();
+        const counter = e.target.closest?.('[data-unit-id]');
+        const unit = counter && unitsShown.find((u) => u.id === Number(counter.dataset.unitId));
+        const id = unit ? unit.province : e.target.dataset?.id === undefined ? null : Number(e.target.dataset.id);
+        if (id === null || !map.provinces[id]) return hideTooltip();
+        if (id !== tooltipId) {
+            tooltipId = id;
+            tooltip.replaceChildren(...tooltipContent(map, map.provinces[id], placeOf.get(id), unitsShown));
+            tooltip.hidden = false;
+        }
+        // Next to the pointer, kept inside the map
+        const box = container.getBoundingClientRect();
+        const [w, h] = [tooltip.offsetWidth, tooltip.offsetHeight];
+        let x = e.clientX - box.left + 16;
+        let y = e.clientY - box.top + 18;
+        if (x + w > box.width - 8) x = e.clientX - box.left - w - 12;
+        if (y + h > box.height - 8) y = e.clientY - box.top - h - 12;
+        tooltip.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
+    });
+    svg.addEventListener('pointerleave', hideTooltip);
+    svg.addEventListener('pointerdown', hideTooltip);
 
     svg.addEventListener('click', (e) => {
         const counter = e.target.closest?.('[data-unit-id]');
@@ -213,6 +262,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         const iconLayer = el('g', { class: 'icons' });
         // Towns, villages and roads; terrain icons keep clear of them
         const places = settlementsOf(map);
+        placeOf = new Map(places.settlements.map((s) => [s.province, s]));
+        hideTooltip();
         const occupied = occupiedCells(places);
         const isClear = ([x, y]) => !occupied.has(`${Math.floor(x / CLEAR_CELL)},${Math.floor(y / CLEAR_CELL)}`);
         outlinesById.clear();
@@ -232,9 +283,6 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 'data-id': p.id,
                 fill: fillFor(p),
             });
-            const title = el('title');
-            title.textContent = `${p.name} (${TERRAINS[p.terrain].label})`;
-            path.append(title);
             paths.set(p.id, path);
             if (p.terrain === 'range') {
                 // Mountain ranges: no outline, their edge fades into what is
@@ -314,6 +362,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
      */
     function renderUnits(units, { selectedIds = [], candidates = [] } = {}) {
         if (!map) return;
+        unitsShown = units;
+        tooltipId = null; // (its troops may have changed)
         const byProvince = new Map();
         for (const u of units) byProvince.set(u.province, [...(byProvince.get(u.province) ?? []), u]);
         const counters = [];
@@ -331,11 +381,13 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 ]
                     .filter(Boolean)
                     .join(' ');
-                const g = el('g', { class: classes, transform: `translate(${x},${cy})`, 'data-unit-id': u.id });
-                const title = el('title');
-                title.textContent = `${u.name} (${map.factions[u.faction].name}): ${u.size} battalions, strength ${u.strength}%${movesLeft(u) ? '' : ', already moved today'}`;
+                const g = el('g', {
+                    class: classes,
+                    transform: `translate(${x},${cy})`,
+                    'data-unit-id': u.id,
+                    'aria-label': `${u.name} (${map.factions[u.faction].name}): ${u.size} battalions, strength ${u.strength}%${movesLeft(u) ? '' : ', already moved today'}`,
+                });
                 g.append(
-                    title,
                     el('rect', { class: 'unit-box', x: -13, y: -10, width: 26, height: 20, rx: 3, fill: map.factions[u.faction].color }),
                     el('rect', { class: 'unit-bar-bg', x: -10, y: 5, width: 20, height: 3 }),
                     el('rect', { class: 'unit-bar', x: -10, y: 5, width: (20 * u.strength) / 100, height: 3 }),
@@ -500,6 +552,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         mode = newMode;
         // Terrain view: the hand-drawn terrain icons and waves (CSS)
         container.classList.toggle('terrain-mode', mode === 'terrain');
+        terrainToggle.setAttribute('aria-pressed', String(mode === 'terrain'));
         if (!map) return;
         for (const p of map.provinces) paths.get(p.id).setAttribute('fill', fillFor(p));
     }
@@ -536,6 +589,85 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             return selectedId;
         },
     };
+}
+
+/** An HTML element with a class and text (for the tooltip). */
+function html(name, className, text) {
+    const node = document.createElement(name);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+}
+
+/** A small square of a faction's colour. */
+function swatch(color) {
+    const s = html('span', 'tip-swatch');
+    s.style.background = color;
+    return s;
+}
+
+/**
+ * What the tooltip says about a province: its name and terrain, its owner,
+ * its town, village or capital, and the troops in it.
+ * @param {import('/engine/mapgen.js').GameMap} map
+ * @param {import('/engine/mapgen.js').Province} p
+ * @param {{ kind: string, name: string }|undefined} place
+ * @param {import('/engine/units.js').Unit[]} units
+ */
+function tooltipContent(map, p, place, units) {
+    const head = html('div', 'tip-head');
+    head.append(html('strong', 'tip-name', p.name), html('span', 'tip-terrain', TERRAINS[p.terrain].label));
+    const out = [head];
+    const owner = map.factions[p.owner];
+    if (owner) {
+        const line = html('div', 'tip-owner');
+        line.append(swatch(owner.color), owner.name);
+        out.push(line);
+    }
+    if (place) {
+        // The settlement's map sign, its name (styled as on the map), what it is
+        const sign = { capital: '☆', town: '○', village: '•' }[place.kind];
+        const line = html('div', 'tip-place');
+        line.append(
+            html('span', 'tip-sign', sign),
+            html('span', `tip-place-name ${place.kind}`, place.name),
+            html('span', 'tip-what', place.kind),
+        );
+        out.push(line);
+    }
+    if (!TERRAINS[p.terrain].passable) return out;
+    const here = units.filter((u) => u.province === p.id);
+    const troops = html('div', 'tip-troops');
+    if (!here.length) troops.append(html('span', 'tip-none', 'No troops'));
+    else {
+        const total = here.reduce((n, u) => n + u.size, 0);
+        troops.append(
+            html('div', 'tip-total', `${here.length} unit${here.length > 1 ? 's' : ''}, ${total} battalion${total > 1 ? 's' : ''}`),
+        );
+        for (const u of here) {
+            const row = html('div', 'tip-unit');
+            row.append(
+                swatch(map.factions[u.faction].color),
+                html('span', 'tip-unit-name', u.name),
+                html('span', 'tip-unit-stats', `${u.size} bn · ${u.strength}%${movesLeft(u) ? '' : ' · moved'}`),
+            );
+            troops.append(row);
+        }
+    }
+    out.push(troops);
+    return out;
+}
+
+/** Terrain toggle icon: a mountain, a hill and a wave, in ink. */
+function terrainIcon() {
+    const icon = document.createElementNS(SVG_NS, 'svg');
+    icon.setAttribute('viewBox', '0 0 16 16');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML =
+        '<path d="M1 11.5L5.5 3.5L8.4 8.6L10 6.2L15 11.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>' +
+        '<path d="M4.3 5.6L5.5 6.6L6.7 5.6" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>' +
+        '<path d="M1.5 14.2q1.6-1.4 3.2 0t3.2 0t3.2 0t3.2 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>';
+    return icon;
 }
 
 /** Rivers (wider downstream, in three stretches) and lakes, in the sea's blue. */

@@ -2468,6 +2468,125 @@ input[type='radio'] {
     font-family: var(--font);
 }
 
+/* Terrain view toggle: left of the compass and ruler, like the zoom buttons */
+.map-terrain-toggle {
+    position: absolute;
+    left: 16px;
+    bottom: 22px;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.map-terrain-toggle svg {
+    width: 17px;
+    height: 17px;
+}
+
+.map-terrain-toggle[aria-pressed='true'] {
+    --sheet: var(--stamp-red);
+    color: var(--on-accent);
+}
+
+/* (the compass and ruler move right, past the toggle) */
+.map > .map-furniture {
+    left: 58px;
+}
+
+/* ---------- Map tooltip ---------- */
+
+.map-tooltip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 5;
+    display: grid;
+    gap: 3px;
+    min-width: 150px;
+    max-width: 240px;
+    padding: 7px 10px 8px;
+    background: rgba(246, 238, 218, 0.97);
+    border: 1px solid rgba(58, 44, 30, 0.45);
+    box-shadow: 2px 3px 0 rgba(58, 44, 30, 0.18);
+    font-family: var(--font);
+    font-size: 0.78rem;
+    line-height: 1.3;
+    color: var(--ink);
+    pointer-events: none;
+}
+
+.map-tooltip[hidden] {
+    display: none;
+}
+
+.tip-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid rgba(58, 44, 30, 0.25);
+}
+
+.tip-name {
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    letter-spacing: 0.04em;
+}
+
+.tip-terrain,
+.tip-what,
+.tip-none,
+.tip-total,
+.tip-unit-stats {
+    color: var(--text-muted);
+}
+
+.tip-owner,
+.tip-place,
+.tip-unit {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tip-swatch {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border: 1px solid rgba(31, 25, 20, 0.6);
+}
+
+.tip-sign {
+    width: 9px;
+    text-align: center;
+}
+
+/* Settlement names styled as on the map */
+.tip-place-name.capital,
+.tip-place-name.town {
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.tip-place-name.village {
+    font-style: italic;
+}
+
+.tip-troops {
+    display: grid;
+    gap: 2px;
+    margin-top: 2px;
+}
+
+.tip-unit-name {
+    flex: 1;
+}
+
 .map-zoom {
     position: absolute;
     right: 16px;
