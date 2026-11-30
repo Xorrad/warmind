@@ -65,6 +65,18 @@ function prepareChallenge() {
     return solving;
 }
 
+/* ---------- "Remember me" ---------- */
+
+// The box starts as it was left last time on this device (a cookie the
+// server never reads)
+const REMEMBER_COOKIE = 'warmind_remember';
+forms.login.elements.remember.checked = document.cookie.split('; ').includes(`${REMEMBER_COOKIE}=1`);
+
+function rememberChoice(remember) {
+    const secure = location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${REMEMBER_COOKIE}=${remember ? 1 : 0}; Max-Age=${365 * 24 * 3600}; Path=/login/; SameSite=Lax${secure}`;
+}
+
 /* ---------- Submissions ---------- */
 
 function setBusy(form, busy, label) {
@@ -86,7 +98,9 @@ forms.login.addEventListener('submit', async (e) => {
     fail(forms.login, '');
     setBusy(forms.login, true, 'Logging in…');
     try {
-        await login({ username: f.username.value.trim(), password: f.password.value, website: f.website.value });
+        const remember = f.remember.checked;
+        await login({ username: f.username.value.trim(), password: f.password.value, remember, website: f.website.value });
+        rememberChoice(remember);
         location.replace(next);
     } catch (err) {
         fail(forms.login, err.message, 'password');

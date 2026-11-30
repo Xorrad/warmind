@@ -108,6 +108,28 @@
     outline-offset: 1px;
 }
 
+.auth-form .remember {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 8px;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.auth-form .remember input {
+    width: 1.05rem;
+    height: 1.05rem;
+    margin: 0;
+    padding: 0;
+    accent-color: var(--stamp-red);
+}
+
+.auth-form .remember .hint {
+    grid-column: 2;
+    font-size: 0.8rem;
+}
+
 .auth-form .hint {
     color: var(--text-muted);
 }

@@ -4,9 +4,11 @@
  * Register, login, logout, sessions.
  *
  * A session is a random token in an HttpOnly cookie; the database keeps
- * only its SHA-256 (a leaked database does not log anyone in). Sessions
- * last 30 days from the last visit. `website` is the honeypot field: real
- * forms leave it empty.
+ * only its SHA-256 (a leaked database does not log anyone in). With
+ * "Remember me" (`remember: true`), the cookie and the session last 30
+ * days from the last visit; without, the cookie ends when the browser
+ * closes and the session a day after the last visit. `website` is the
+ * honeypot field: real forms leave it empty.
  */
 
 declare(strict_types=1);
@@ -37,10 +39,20 @@ function get_user(PDO $db, int $id): ?array
     return db_row($db, 'SELECT id, username, created_at AS createdAt FROM users WHERE id = ?', [$id]);
 }
 
-function set_session_cookie(array $config, string $value, int $expiresMs): void
+/** How long a session lasts after the last visit (ms). */
+function session_lifetime(array $config, bool $remember): int
 {
-    setcookie($config['cookieName'], $value, [
-        'expires' => intdiv($expiresMs, 1000),
+    return $remember ? $config['sessionDays'] * DAY_MS : $config['shortSessionHours'] * 3600 * 1000;
+}
+
+/**
+ * Set the session cookie: until $expiresMs, or until the browser closes
+ * when null; an empty value with 1 deletes it.
+ */
+function set_session_cookie(array $config, string $value, ?int $expiresMs, ?string $name = null): void
+{
+    setcookie($name ?? $config['cookieName'], $value, [
+        'expires' => $expiresMs === null ? 0 : intdiv($expiresMs, 1000),
         'path' => '/',
         'secure' => $config['production'],
         'httponly' => true,
@@ -48,20 +60,32 @@ function set_session_cookie(array $config, string $value, int $expiresMs): void
     ]);
 }
 
-/** Log a user in: a new session (and token) each time, so no fixation. */
-function start_session(PDO $db, array $config, int $userId): void
+/** Delete the cookies of the Node.js version, if the browser still has them. */
+function clear_legacy_cookies(array $config): void
 {
-    $token = bin2hex(random_bytes(32));
-    $expires = now_ms() + $config['sessionDays'] * DAY_MS;
-    db_run($db, 'INSERT INTO sessions (sid, sess, expires) VALUES (?, ?, ?)', [
-        hash('sha256', $token),
-        json_encode(['userId' => $userId]),
-        $expires,
-    ]);
-    set_session_cookie($config, $token, $expires);
+    foreach ($config['legacyCookies'] as $name) {
+        if (str_contains($_SERVER['HTTP_COOKIE'] ?? '', "$name=")) set_session_cookie($config, '', 1, $name);
+    }
 }
 
-/** The logged-in user, or null; extends the session at most once a day. */
+/** Log a user in: a new session (and token) each time, so no fixation. */
+function start_session(PDO $db, array $config, int $userId, bool $remember): void
+{
+    $token = bin2hex(random_bytes(32));
+    $expires = now_ms() + session_lifetime($config, $remember);
+    db_run($db, 'INSERT INTO sessions (sid, sess, expires) VALUES (?, ?, ?)', [
+        hash('sha256', $token),
+        json_encode(['userId' => $userId, 'remember' => $remember]),
+        $expires,
+    ]);
+    set_session_cookie($config, $token, $remember ? $expires : null);
+    clear_legacy_cookies($config);
+}
+
+/**
+ * The logged-in user, or null. Each visit extends the session (in the
+ * database at most every 1/30 of its lifetime: a day for 30 days).
+ */
 function current_user(PDO $db, array $config): ?array
 {
     $token = $_COOKIE[$config['cookieName']] ?? null;
@@ -70,13 +94,16 @@ function current_user(PDO $db, array $config): ?array
     $row = db_row($db, 'SELECT sess, expires FROM sessions WHERE sid = ?', [$sid]);
     $now = now_ms();
     if (!$row || $row['expires'] < $now) return null;
-    $userId = json_decode($row['sess'], true)['userId'] ?? null;
+    $sess = json_decode($row['sess'], true);
+    $userId = $sess['userId'] ?? null;
     $user = is_int($userId) ? get_user($db, $userId) : null;
     if (!$user) return null;
-    $expires = $now + $config['sessionDays'] * DAY_MS;
-    if ($expires - $row['expires'] > DAY_MS) {
+    $remember = $sess['remember'] ?? true;
+    $lifetime = session_lifetime($config, $remember);
+    $expires = $now + $lifetime;
+    if ($expires - $row['expires'] > $lifetime / 30) {
         db_run($db, 'UPDATE sessions SET expires = ? WHERE sid = ?', [$expires, $sid]);
-        set_session_cookie($config, $token, $expires);
+        if ($remember) set_session_cookie($config, $token, $expires);
     }
     return $user;
 }
@@ -112,7 +139,7 @@ function auth_register(PDO $db, array $config): never
         throw $e;
     }
     $user = get_user($db, (int) $db->lastInsertId());
-    start_session($db, $config, (int) $user['id']);
+    start_session($db, $config, (int) $user['id'], ($body['remember'] ?? true) === true);
     json_response(201, ['user' => public_user($user)]);
 }
 
@@ -148,7 +175,7 @@ function auth_login(PDO $db, array $config): never
             $user['id'],
         ]);
     }
-    start_session($db, $config, (int) $user['id']);
+    start_session($db, $config, (int) $user['id'], ($body['remember'] ?? false) === true);
     json_response(200, ['user' => public_user($user)]);
 }
 
@@ -156,7 +183,8 @@ function auth_logout(PDO $db, array $config): never
 {
     $token = $_COOKIE[$config['cookieName']] ?? null;
     if (is_string($token)) db_run($db, 'DELETE FROM sessions WHERE sid = ?', [hash('sha256', $token)]);
-    set_session_cookie($config, '', 0);
+    set_session_cookie($config, '', 1);
+    clear_legacy_cookies($config);
     json_response(204);
 }
 

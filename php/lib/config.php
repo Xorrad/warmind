@@ -65,8 +65,14 @@ function load_config(): array
         'secret' => $secret,
         'dbPath' => $dbPath,
         'testSessions' => !$production || $get('TEST_SESSIONS') === '1',
-        'cookieName' => 'warmind_sid',
+        // (not "warmind_sid": PHP reads the Node.js version's "warmind.sid"
+        // cookie under that name, which would hide the new one)
+        'cookieName' => 'warmind_session',
+        'legacyCookies' => ['warmind.sid'],
+        // "Remember me": 30 days from the last visit; otherwise the cookie
+        // ends with the browser, and the session a day after the last visit
         'sessionDays' => 30,
+        'shortSessionHours' => 24,
         'bcryptRounds' => $int('BCRYPT_ROUNDS', 12),
         'pow' => ['bits' => $int('POW_BITS', 18), 'minAgeMs' => $int('POW_MIN_AGE_MS', 2000), 'maxAgeMs' => 10 * 60 * 1000],
         'limits' => [

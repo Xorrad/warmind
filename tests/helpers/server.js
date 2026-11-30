@@ -103,7 +103,9 @@ export async function start(env = {}) {
                     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
                 });
                 const set = res.headers.get('set-cookie');
-                if (set) cookie = set.split(';')[0];
+                // The session cookie (others, like deleting old ones, are ignored)
+                const session = res.headers.getSetCookie().find((h) => h.startsWith('warmind_session='));
+                if (session) cookie = session.split(';')[0];
                 const text = await res.text();
                 let parsed;
                 try {
