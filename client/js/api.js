@@ -56,9 +56,3 @@ export const loadSave = () => call('GET', '/api/save');
  */
 // POST, not PUT: some hosting firewalls block PUT before it reaches the app
 export const putSave = (data, version) => call('POST', '/api/save', { data, version });
-
-/** Settle the days that ended (server clock), then return the save like loadSave(). */
-export const settleSave = () => call('POST', '/api/save/settle', {});
-
-/** The settlement reports up to `upTo` (a settlement id) were shown. */
-export const ackNews = (upTo) => call('POST', '/api/save/news/ack', { upTo });

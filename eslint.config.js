@@ -2,7 +2,7 @@
  * ESLint flat config. `npm run lint` checks every JS file; CI runs it on
  * each push and pull request.
  *
- * Environments: client/ runs in the browser, server/ and tests/ in Node,
+ * Environments: client/ runs in the browser, scripts/ and tests/ in Node,
  * engine/ is pure (shared by both): it gets no environment globals, which
  * keeps DOM and Node APIs out of it.
  */
@@ -11,7 +11,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-    { ignores: ['node_modules/', 'docs/', 'data/', 'coverage/'] },
+    { ignores: ['node_modules/', 'docs/', 'data/', 'coverage/', 'dist/'] },
     js.configs.recommended,
     {
         languageOptions: { ecmaVersion: 'latest', sourceType: 'module' },
@@ -38,5 +38,5 @@ export default [
         },
     },
     { files: ['client/**/*.js'], languageOptions: { globals: globals.browser } },
-    { files: ['server/**/*.js', 'tests/**/*.js', '*.config.js'], languageOptions: { globals: globals.node } },
+    { files: ['scripts/**/*.js', 'tests/**/*.js', '*.config.js'], languageOptions: { globals: globals.node } },
 ];

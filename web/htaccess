@@ -1,0 +1,50 @@
+# WarMind on Apache / LiteSpeed (shared hosting): static files, and the
+# API in PHP (api/index.php). Template: scripts/build-site.js fills in the
+# placeholders (page rules, CSP) and writes it as .htaccess at the root
+# of the built site.
+
+Options -Indexes
+DirectoryIndex index.html
+AddType text/javascript .js .mjs
+AddDefaultCharset utf-8
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+
+# Certificate checks (AutoSSL / Let's Encrypt) must reach these files
+RewriteRule ^\.well-known/ - [L]
+
+# HTTPS only (Apache sits behind the host's nginx: it tells us the scheme)
+RewriteCond %{HTTP:X-Forwarded-Proto} =http
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+
+# The API: every /api/... URL goes to the front controller
+RewriteCond %{REQUEST_URI} !^/api/index\.php$
+RewriteRule ^api(/.*)?$ api/index.php [L,QSA]
+
+# The host's nginx turns "/" into "/index.php": this is the home page
+RewriteRule ^index\.php$ index.html [L]
+
+# Clean page URLs: /login/ serves login.html; /login, /login.html (and
+# /index.html) as typed by the visitor redirect there, query string kept
+RewriteCond %{THE_REQUEST} \s/index\.html[\s?]
+RewriteRule ^ / [R=301,L]
+{{PAGE_RULES}}
+</IfModule>
+
+<IfModule mod_headers.c>
+# Everything from this origin only; the one inline script is index.html's
+# import map, allowed by its hash
+Header always set Content-Security-Policy "{{CSP}}"
+Header always set X-Content-Type-Options "nosniff"
+Header always set Referrer-Policy "same-origin"
+Header always set X-Frame-Options "DENY"
+Header always set Cross-Origin-Opener-Policy "same-origin"
+Header always set Strict-Transport-Security "max-age=15552000; includeSubDomains"
+# Files are revalidated on each visit (the host's nginx caches whatever
+# has no Cache-Control: a deploy would show stale code). The API sends
+# its own (no-store).
+<FilesMatch "\.(html|js|mjs|css|json|svg|png|jpe?g|webp|ico|woff2?|mp3|ogg|wav)$">
+Header set Cache-Control "no-cache"
+</FilesMatch>
+</IfModule>

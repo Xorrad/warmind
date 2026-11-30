@@ -2,6 +2,7 @@ node_modules/
 docs/
 data/
 coverage/
+dist/
 package-lock.json
 # Prose: tables and wording are kept as written
 *.md

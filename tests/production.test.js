@@ -1,7 +1,12 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeAll, afterAll } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { start } from './helpers/server.js';
+import { buildSite, contentSecurityPolicy, pageRules } from '../scripts/build-site.js';
 
-describe('production readiness', () => {
+describe('API in production', () => {
     let srv;
     afterEach(() => srv?.close());
 
@@ -10,25 +15,39 @@ describe('production readiness', () => {
         const res = await srv.client().get('/api/health');
         expect(res.status).toBe(200);
         expect(res.body).toMatchObject({ ok: true, version: expect.any(String) });
-        srv.db.close();
+        await srv.close();
+        // A database that cannot be opened
+        srv = await start({ DB_PATH: '/proc/warmind/nope.db' });
         expect((await srv.client().get('/api/health')).status).toBe(503);
     });
 
-    it('sends a Content-Security-Policy allowing only this origin and the import map', async () => {
+    it('marks every API answer as not cacheable', async () => {
         srv = await start();
-        const res = await fetch(new URL('/', `http://127.0.0.1:${srv.port}`));
-        const csp = res.headers.get('content-security-policy');
-        expect(csp).toMatch(/default-src 'self'/);
-        expect(csp).toMatch(/script-src 'self' 'sha256-[A-Za-z0-9+/=]+'/);
-        expect(csp).toMatch(/frame-ancestors 'none'/);
-        expect(res.headers.get('x-content-type-options')).toBe('nosniff');
-        expect(res.headers.get('strict-transport-security')).toBeNull();
+        const c = srv.client();
+        for (const p of ['/api/build', '/api/health', '/api/auth/me', '/api/save', '/api/nope']) {
+            expect((await c.get(p)).headers.get('cache-control'), p).toBe('no-store');
+        }
     });
 
-    it('serves pages without their extension and redirects the old URLs', async () => {
+    it('in production: secure cookies, no test sessions, no test settings, a secret required', async () => {
+        srv = await start({ APP_ENV: 'production', TEST_SESSIONS: '0', SESSION_SECRET: 's'.repeat(64) });
+        const c = srv.client();
+        expect((await c.get('/api/build')).body).toMatchObject({ env: 'production', testSessions: false });
+        // The test clock and settings are ignored
+        const challenge = (await c.get('/api/auth/challenge', { 'X-Test-Now': '2000-01-01T00:00:00Z' })).body;
+        expect(challenge.bits).toBe(18);
+        expect(Math.abs(challenge.issued - Date.now())).toBeLessThan(60_000);
+        await srv.close();
+        srv = await start({ APP_ENV: 'production', TEST_SESSIONS: '1', SESSION_SECRET: 's'.repeat(64) });
+        expect((await srv.client().get('/api/build')).body.testSessions).toBe(true);
+        await srv.close();
+        srv = await start({ APP_ENV: 'production', SESSION_SECRET: '' });
+        expect((await srv.client().get('/api/health')).status).toBe(500);
+    });
+
+    it('serves pages without their extension and redirects the old URLs (dev router)', async () => {
         srv = await start();
-        const base = `http://127.0.0.1:${srv.port}`;
-        const get = (p) => fetch(base + p, { redirect: 'manual' });
+        const get = (p) => fetch(srv.base + p, { redirect: 'manual' });
         const page = await get('/login/?next=%2F');
         expect(page.status).toBe(200);
         expect(await page.text()).toContain('<title>WarMind: Log in</title>');
@@ -45,28 +64,57 @@ describe('production readiness', () => {
         }
         expect((await get('/')).status).toBe(200);
         expect((await get('/css/base.css')).status).toBe(200);
+        expect((await get('/engine/turn.js')).headers.get('content-type')).toMatch(/javascript/);
+        expect((await get('/vendor/d3-delaunay/d3-delaunay.mjs')).headers.get('content-type')).toMatch(/javascript/);
         expect((await get('/nope/')).status).toBe(404);
+        expect((await get('/../package.json')).status).toBe(404);
+    });
+});
+
+describe('built site', () => {
+    let out;
+    beforeAll(() => {
+        out = buildSite(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'warmind-build-')), 'site'));
+    });
+    afterAll(() => fs.rmSync(path.dirname(out), { recursive: true, force: true }));
+
+    it('holds the pages, the engine, the vendor files and the API', () => {
+        for (const f of [
+            'index.html',
+            'login.html',
+            'engine/turn.js',
+            'vendor/d3-delaunay/d3-delaunay.mjs',
+            'api/index.php',
+            'api/lib/save.php',
+        ])
+            expect(fs.existsSync(path.join(out, f)), f).toBe(true);
+        expect(JSON.parse(fs.readFileSync(path.join(out, 'api/build.json'), 'utf8')).version).toMatch(/^\d+\.\d+\.\d+/);
+        expect(fs.readFileSync(path.join(out, 'api/lib/.htaccess'), 'utf8')).toMatch(/Require all denied/);
     });
 
-    it('marks every API answer as not cacheable', async () => {
-        srv = await start();
-        const c = srv.client();
-        for (const path of ['/api/build', '/api/health', '/api/auth/me', '/api/save', '/api/nope']) {
-            expect((await c.get(path)).headers.get('cache-control'), path).toBe('no-store');
-        }
+    it('writes an .htaccess with the API route, the page rules and a CSP hashing the import map', () => {
+        const htaccess = fs.readFileSync(path.join(out, '.htaccess'), 'utf8');
+        expect(htaccess).not.toContain('{{');
+        expect(htaccess).toContain('RewriteRule ^api(/.*)?$ api/index.php [L,QSA]');
+        expect(htaccess).toContain('RewriteRule ^login/$ login.html [L]');
+        const html = fs.readFileSync(path.join(out, 'index.html'), 'utf8');
+        const map = /<script type="importmap">([\s\S]*?)<\/script>/.exec(html)[1].replace(/\r\n?/g, '\n');
+        expect(htaccess).toContain(`'sha256-${crypto.createHash('sha256').update(map).digest('base64')}'`);
+        expect(htaccess).toMatch(/frame-ancestors 'none'/);
     });
 
-    it('requires HTTPS (HSTS) when cookies are secure', async () => {
-        srv = await start({ secureCookies: true });
-        const res = await srv.client().get('/api/health');
-        expect(res.headers.get('strict-transport-security')).toMatch(/max-age=\d+/);
+    it('hashes import maps with normalised line breaks', () => {
+        const lf = contentSecurityPolicy('<script type="importmap">{\n}</script>');
+        expect(contentSecurityPolicy('<script type="importmap">{\r\n}</script>')).toBe(lf);
+        expect(pageRules(['login'])).toContain('RewriteCond %{THE_REQUEST} \\s/login(\\.html)?[\\s?]');
     });
 
-    it('tells the client whether test sessions are allowed', async () => {
-        srv = await start({ testSessions: false });
-        expect((await srv.client().get('/api/build')).body.testSessions).toBe(false);
-        await srv.close();
-        srv = await start();
-        expect((await srv.client().get('/api/build')).body.testSessions).toBe(true);
+    it('only replaces a previous build', () => {
+        const other = fs.mkdtempSync(path.join(os.tmpdir(), 'warmind-other-'));
+        fs.writeFileSync(path.join(other, 'keep.txt'), 'mine');
+        expect(() => buildSite(other)).toThrow(/not a previous build/);
+        expect(fs.existsSync(path.join(other, 'keep.txt'))).toBe(true);
+        fs.rmSync(other, { recursive: true });
+        expect(buildSite(out)).toBe(out);
     });
 });
