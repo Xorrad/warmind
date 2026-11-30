@@ -62,13 +62,6 @@
     stroke-width: 4;
 }
 
-.capital-marker {
-    fill: var(--paper-light);
-    stroke: var(--map-stroke);
-    stroke-width: 2;
-    pointer-events: none;
-}
-
 .province-label {
     font-size: 15px;
     font-weight: 600;
@@ -2017,15 +2010,12 @@ input[type='radio'] {
     stroke-width: 3.5;
 }
 
-/* A capital: a red disc with a dark star */
-.capital-marker {
-    fill: #c8402f;
-    stroke: #6b1d14;
-    stroke-width: 1;
-}
-
+/* A faction's capital: a hollow black star */
 .capital-star {
-    fill: #2a1712;
+    fill: none;
+    stroke: #1f1914;
+    stroke-width: 1.5;
+    stroke-linejoin: miter;
     pointer-events: none;
 }
 
@@ -2754,17 +2744,12 @@ input[type='radio'] {
     stroke-width: 0.8;
 }
 
-/* Settlements, as on an atlas: a town is a dot in a dotted ring, a
-   village a dot */
+/* Settlements, as on an atlas: a town is a hollow black circle, a
+   village a black dot */
 .town {
-    fill: #1f1914;
-}
-
-.town-ring {
     fill: none;
     stroke: #1f1914;
-    stroke-width: 0.8;
-    stroke-dasharray: 1.2 1.4;
+    stroke-width: 1.2;
 }
 
 .village {
@@ -2782,13 +2767,19 @@ input[type='radio'] {
     stroke-linejoin: round;
 }
 
+/* Towns: bold upright capitals; villages: capitalised italics */
 .town-name {
-    font-size: 7.5px;
+    font-size: 7px;
+    font-weight: 700;
+    font-style: normal;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
 }
 
 .village-name {
     font-size: 5.5px;
     font-style: italic;
+    text-transform: capitalize;
     fill: var(--ink-muted);
 }
 

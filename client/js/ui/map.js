@@ -87,9 +87,9 @@ function roadLayer(roads) {
 }
 
 /**
- * Towns (a ring with a dot) and villages (a small ring), with their names:
- * shown from a zoom level up (classes set by map-frame.js). Capitals are
- * marked and named by map.js.
+ * Towns (a hollow black circle) and villages (a black dot), with their
+ * names: shown from a zoom level up (classes set by map-frame.js). Capitals
+ * are marked and named by the map view (markerLayer).
  */
 function settlementLayer(settlements) {
     const layer = el('g', { class: 'settlements' });
@@ -100,12 +100,11 @@ function settlementLayer(settlements) {
         name,
     } of settlements) {
         if (kind === 'capital') continue;
-        // As on an atlas: a town is a dot in a dotted ring, a village a dot
-        if (kind === 'town')
-            layer.append(el('circle', { class: 'town-ring', cx: x, cy: y, r: 5.2 }), el('circle', { class: 'town', cx: x, cy: y, r: 2.1 }));
+        // As on an atlas: a town is a hollow circle, a village a dot
+        if (kind === 'town') layer.append(el('circle', { class: 'town', cx: x, cy: y, r: 3.6 }));
         else layer.append(el('circle', { class: 'village', cx: x, cy: y, r: 1.5 }));
         if (!name) continue;
-        const label = el('text', { class: `place-name ${kind}-name`, x: x + (kind === 'town' ? 7 : 3.5), y: y + 2 });
+        const label = el('text', { class: `place-name ${kind}-name`, x: x + (kind === 'town' ? 6 : 3.5), y: y + 2 });
         label.textContent = name;
         names.append(label);
     }
@@ -262,11 +261,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             if (p.terrain === 'sea') waveLayer.append(waveTexture(path.getAttribute('d')));
 
             if (p.isCapital) {
-                // A capital: a red disc with a dark star (as on an atlas)
-                markerLayer.append(
-                    el('circle', { class: 'capital-marker', cx: p.center[0], cy: p.center[1], r: 8 }),
-                    el('path', { class: 'capital-star', d: starPath(p.center, 5.6) }),
-                );
+                // A faction's capital: a hollow black star
+                markerLayer.append(el('path', { class: 'capital-star', d: starPath(p.center, 8) }));
                 const label = el('text', { class: 'province-label', x: p.center[0], y: p.center[1] - 16 });
                 label.textContent = p.name;
                 markerLayer.append(label);
