@@ -71,18 +71,81 @@ export function offsetLine(points, d) {
     });
 }
 
-/** Roads: one element each (skipped out of view). */
-function roadLayer(roads) {
+/** Radius kept clear of roads inside the sign of a town and a capital (map units). */
+const SIGN_HOLE = { town: 4.4, capital: 6 };
+
+/**
+ * A line with the parts inside some circles taken out (exactly, segment by
+ * segment): the pieces left, each a polyline.
+ * @param {[number, number][]} points
+ * @param {{ at: [number, number], r: number }[]} holes
+ * @returns {[number, number][][]}
+ */
+export function cutOut(points, holes) {
+    const pieces = [];
+    let current = null;
+    for (let s = 1; s < points.length; s++) {
+        const [p, q] = [points[s - 1], points[s]];
+        const [dx, dy] = [q[0] - p[0], q[1] - p[1]];
+        const a = dx * dx + dy * dy;
+        if (!a) continue; // (a repeated point)
+        // Parts of the segment (0..1) inside a hole
+        const inside = [];
+        for (const { at, r } of holes) {
+            const [fx, fy] = [p[0] - at[0], p[1] - at[1]];
+            if (Math.min(Math.hypot(fx, fy), Math.hypot(q[0] - at[0], q[1] - at[1])) > r + Math.sqrt(a)) continue;
+            const b = 2 * (fx * dx + fy * dy);
+            const c = fx * fx + fy * fy - r * r;
+            const disc = b * b - 4 * a * c;
+            if (disc <= 0) continue;
+            const t0 = (-b - Math.sqrt(disc)) / (2 * a);
+            const t1 = (-b + Math.sqrt(disc)) / (2 * a);
+            if (t1 > 0 && t0 < 1) inside.push([Math.max(0, t0), Math.min(1, t1)]);
+        }
+        inside.sort((u, v) => u[0] - v[0]);
+        const at = (t) => [p[0] + dx * t, p[1] + dy * t];
+        // The parts outside every hole, in order
+        const outside = [];
+        let t = 0;
+        for (const [t0, t1] of inside) {
+            if (t0 > t) outside.push([t, t0]);
+            t = Math.max(t, t1);
+        }
+        if (t < 1) outside.push([t, 1]);
+        if (!outside.length || outside[0][0] > 0) current = null;
+        for (const [u, v] of outside) {
+            // A part from the segment's start goes on with the previous piece
+            if (u === 0 && current) current.push(at(v));
+            else pieces.push((current = [at(u), at(v)]));
+            if (v < 1) current = null;
+        }
+    }
+    return pieces.filter((piece) => piece.length >= 2);
+}
+
+/**
+ * Roads: one element each (skipped out of view), none inside the sign of a
+ * town or a capital (its inside shows the land).
+ */
+function roadLayer(roads, settlements) {
     const layer = el('g', { class: 'roads' });
+    const holes = settlements.filter((s) => SIGN_HOLE[s.kind]).map((s) => ({ at: s.at, r: SIGN_HOLE[s.kind] }));
+    const path = (points) =>
+        cutOut(points, holes)
+            .map((piece) => roadPath({ points: piece }))
+            .join('');
     // Small roads first (a thin line), then medium (two thin parallel lines,
     // the land showing between them), highways (red) over them
-    for (const r of roads) if (r.kind === 'small') layer.append(el('path', { class: 'road-small', d: roadPath(r) }));
+    const draw = (kind, cls, d) => d && layer.append(el('path', { class: cls, d, 'data-kind': kind }));
+    for (const r of roads) if (r.kind === 'small') draw('small', 'road-small', path(r.points));
     for (const r of roads)
-        if (r.kind === 'medium') {
-            const d = [MEDIUM_ROAD_HALF_GAP, -MEDIUM_ROAD_HALF_GAP].map((gap) => roadPath({ points: offsetLine(r.points, gap) })).join('');
-            layer.append(el('path', { class: 'road-medium', d }));
-        }
-    for (const r of roads) if (r.kind === 'highway') layer.append(el('path', { class: 'road-highway', d: roadPath(r) }));
+        if (r.kind === 'medium')
+            draw(
+                'medium',
+                'road-medium',
+                [MEDIUM_ROAD_HALF_GAP, -MEDIUM_ROAD_HALF_GAP].map((gap) => path(offsetLine(r.points, gap))).join(''),
+            );
+    for (const r of roads) if (r.kind === 'highway') draw('highway', 'road-highway', path(r.points));
     return layer;
 }
 
@@ -323,7 +386,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             waterLayer(riversOf(map)),
             bandLayer,
             borderLayer,
-            roadLayer(places.roads),
+            roadLayer(places.roads, places.settlements),
             iconLayer,
             overlayLayer,
             settlementLayer(places.settlements),

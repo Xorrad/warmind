@@ -45,3 +45,24 @@ describe('medium roads', () => {
         expect(right[2][0]).toBeCloseTo(11);
     });
 });
+
+describe('roads at town and capital signs', () => {
+    it('stop at the edge of the sign, on both sides', async () => {
+        const { cutOut } = await import('../client/js/ui/map.js');
+        const line = [
+            [0, 0],
+            [10, 0],
+            [20, 0],
+            [30, 0],
+        ];
+        const pieces = cutOut(line, [{ at: [15, 0], r: 4 }]);
+        expect(pieces).toHaveLength(2);
+        expect(pieces[0][0]).toEqual([0, 0]);
+        expect(pieces[0].at(-1)[0]).toBeCloseTo(11);
+        expect(pieces[1][0][0]).toBeCloseTo(19);
+        expect(pieces[1].at(-1)).toEqual([30, 0]);
+        // A road ending in a town stops at its edge; no hole: unchanged
+        expect(cutOut(line, [{ at: [30, 0], r: 4 }])[0].at(-1)[0]).toBeCloseTo(26);
+        expect(cutOut(line, [])).toEqual([line]);
+    });
+});
