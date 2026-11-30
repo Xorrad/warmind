@@ -72,7 +72,7 @@ export function offsetLine(points, d) {
 }
 
 /** Radius kept clear of roads inside the sign of a town and a capital (map units). */
-const SIGN_HOLE = { town: 4.4, capital: 6 };
+const SIGN_HOLE = { town: 4.2, capital: 6 };
 
 /**
  * A line with the parts inside some circles taken out (exactly, segment by
@@ -164,7 +164,7 @@ function settlementLayer(settlements) {
     } of settlements) {
         if (kind === 'capital') continue;
         // As on an atlas: a town is a hollow circle, a village a dot
-        if (kind === 'town') layer.append(el('circle', { class: 'town', cx: x, cy: y, r: 3.6 }));
+        if (kind === 'town') layer.append(el('circle', { class: 'town', cx: x, cy: y, r: 3.1 }));
         else layer.append(el('circle', { class: 'village', cx: x, cy: y, r: 1.5 }));
         if (!name) continue;
         const label = el('text', { class: `place-name ${kind}-name`, x: x + (kind === 'town' ? 6 : 3.5), y: y + 2 });
