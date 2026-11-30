@@ -51,11 +51,16 @@ main() {
     [ -e "$site" ] && mv "$site" "$site.prev"
     mv "$site.next" "$site"
 
-    if curl -fsS --retry 3 --retry-delay 2 --retry-all-errors --max-time 10 "$url/api/health"; then
-        echo
-        echo "Deployed $(git rev-parse --short HEAD)."
-        return 0
-    fi
+    # (a loop, not curl --retry-all-errors: the server's curl is too old)
+    local try
+    for try in 1 2 3 4 5; do
+        if curl -fsS --max-time 10 "$url/api/health"; then
+            echo
+            echo "Deployed $(git rev-parse --short HEAD)."
+            return 0
+        fi
+        sleep 2
+    done
 
     echo "The new version failed: rolling back to ${previous:0:7}." >&2
     rm -rf "$site.failed"
