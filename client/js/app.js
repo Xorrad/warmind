@@ -18,11 +18,11 @@ import { createDispatchDialog } from './ui/dispatch.js';
 import { h } from './ui/dom.js';
 import { createNotices } from './ui/notices.js';
 import { currentUser } from './user.js';
-import { logout, ackNews } from './api.js';
+import { logout } from './api.js';
 import { renderVersion, renderPoints, setupPointsPopover } from './ui/topbar.js';
 import { renderTasks, setupPanelToggles } from './ui/tasks.js';
 import { createTaskDialog, createConfirmDialog, closeOnBackdrop } from './ui/modals.js';
-import { store, session, saveStatus, settledByServer, syncDay } from './store.js';
+import { store, session, saveStatus } from './store.js';
 import { now as clockNow, canSkip, skipDays, skippedDays } from './clock.js';
 import { createTask, updateTask, toggleDone, isDoneToday, dayKey } from '/engine/tasks.js';
 import { estimateToday, completionGains } from '/engine/tick.js';
@@ -163,23 +163,18 @@ let settling = false;
 
 /**
  * Settle every day that ended: credit its points, let the enemy factions
- * play, give units their moves back. The server does it for the real data
- * (in the player's time zone); test sessions do it here, with their own
- * clock. Then show what happened.
+ * play, give units their moves back (in this browser's time zone; test
+ * sessions use their own clock). The change is saved like any other (if
+ * another device settled first, the save conflicts and the page reloads
+ * its version). Then show what happened.
  */
-async function settle() {
+function settle() {
     if (!map || settling) return;
     settling = true;
     try {
-        let items;
-        if (settledByServer) {
-            items = await syncDay();
-            if (!items) return; // offline: try again at the next tick
-        } else {
-            const { state, settlement } = settleGame(store.get(), { now: clockNow(), map: baseMap });
-            if (state !== store.get()) store.update(() => state);
-            items = settlement ? [{ id: state.ledger.settledThrough, ...settlement }] : [];
-        }
+        const { state, settlement } = settleGame(store.get(), { now: clockNow(), map: baseMap });
+        if (state !== store.get()) store.update(() => state);
+        const items = settlement ? [{ id: state.ledger.settledThrough, ...settlement }] : [];
         const fresh = items.filter((n) => !shownNews.has(n.id));
         if (fresh.length && !document.getElementById('dispatch-dialog').open) {
             for (const n of fresh) shownNews.add(n.id);
@@ -201,8 +196,6 @@ function showNews(items) {
         color: map.factions[r.attackerFaction].color,
     }));
     dispatch.show(granted, reports, map, (focusId) => {
-        // Shown: the server can forget these reports
-        if (settledByServer) ackNews(items.at(-1).id).catch(() => {});
         view.highlight(events);
         if (focusId !== null) view.focus(focusId);
         // The replay stays until the next click (anywhere) or Escape

@@ -1,11 +1,10 @@
 /**
- * @file The whole daily turn, for the server (and test sessions in the
- * browser): for every day that ended since the last settlement, credit the
- * player's points, let the enemy factions play, then start the new day
- * (every unit gets its move back).
+ * @file The whole daily turn, run in the browser: for every day that ended
+ * since the last settlement, credit the player's points, let the enemy
+ * factions play, then start the new day (every unit gets its move back).
  *
- * Day boundaries follow the local time of the JavaScript runtime: the
- * server runs this in the player's time zone (see server/timezone.js).
+ * Day boundaries follow the local time of the JavaScript runtime: in the
+ * browser, the player's own time zone.
  */
 
 import { generateMap } from './mapgen.js';

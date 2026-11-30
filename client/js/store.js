@@ -2,18 +2,18 @@
  * @file Current game state with subscribe/notify, and where it is saved.
  *
  * The state is { tasks, ledger, campaign }. With the real data it is saved
- * on the server (one document per user, see server/routes/campaign.js):
+ * on the server (one document per user, see php/lib/save.php):
  * loaded when the app starts, saved shortly after every change, retried
- * when the network fails. The server settles the days (syncDay()), in the
- * time zone sent with each save. Test sessions (see session.js) stay in
- * this browser's localStorage and settle in the browser; the "demo" one is
- * filled with generated data the first time (or again after a reset).
+ * when the network fails. Test sessions (see session.js) stay in this
+ * browser's localStorage; the "demo" one is filled with generated data the
+ * first time (or again after a reset). Either way, the days are settled
+ * here, in the browser (app.js), with the game engine.
  */
 
 import { generateDemoData } from '/engine/demo.js';
 import { session, prefix } from './session.js';
 import { now } from './clock.js';
-import { loadSave, putSave, settleSave } from './api.js';
+import { loadSave, putSave } from './api.js';
 
 export { session };
 
@@ -179,29 +179,12 @@ function createRemoteSaver(startVersion, onFirstSave) {
         if (pending !== null || inFlight) e.preventDefault();
     });
 
-    /** Send what is pending now; resolves false if the server cannot be reached. */
-    async function flushNow() {
-        for (let i = 0; i < 100 && (pending !== null || inFlight); i++) {
-            if (inFlight) await new Promise((r) => setTimeout(r, 50));
-            else await flush();
-            if (status === 'offline' || status === 'conflict') return false;
-        }
-        return pending === null && !inFlight;
-    }
-
     return {
         save(state) {
-            // The server settles days at the player's midnight: tell it where that is
+            // The server checks the settled days against the player's date
             pending = { ...state, timeZone };
             if (status !== 'offline') setStatus('saving');
             schedule(800);
-        },
-        flushNow,
-        get version() {
-            return version;
-        },
-        set version(v) {
-            version = v;
         },
     };
 }
@@ -212,7 +195,6 @@ const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 let initial;
 let persist;
-let saver = null;
 if (session) {
     const local = readLocal();
     initial = session === 'demo' && local === null ? { ...generateDemoData({ now: now() }), campaign: null } : normalize(local);
@@ -223,51 +205,16 @@ if (session) {
     if (remote.data) {
         initial = normalize(remote.data);
         clearLocal(); // the server's copy wins
-        saver = createRemoteSaver(remote.version);
+        persist = createRemoteSaver(remote.version).save;
     } else {
         // Nothing on the server yet: upload what this browser kept before,
         // and forget the local copy only once the server has it
         const local = readLocal();
         initial = normalize(local);
-        saver = createRemoteSaver(0, clearLocal);
-        if (local) saver.save(initial);
+        persist = createRemoteSaver(0, clearLocal).save;
+        if (local) persist(initial);
     }
-    persist = saver.save;
 }
 
 export const store = createStore(initial);
-// Changes coming from the server are not sent back to it
-let applyingRemote = false;
-store.subscribe((s) => {
-    if (!applyingRemote) persist(s);
-});
-
-/** Whether the days are settled by the server (real data) or here (test sessions). */
-export const settledByServer = saver !== null;
-
-/**
- * Server only: send pending changes, let the server settle the days that
- * ended, take its version if it changed. Returns the settlement reports the
- * server keeps until they are acknowledged, or null when offline.
- * @returns {Promise<object[]|null>}
- */
-export async function syncDay() {
-    if (!saver) return [];
-    if (!(await saver.flushNow())) return null;
-    let remote;
-    try {
-        remote = await settleSave();
-    } catch {
-        return null;
-    }
-    if (remote.version !== saver.version && remote.data) {
-        applyingRemote = true;
-        try {
-            store.update(() => normalize(remote.data));
-        } finally {
-            applyingRemote = false;
-        }
-        saver.version = remote.version;
-    }
-    return remote.news;
-}
+store.subscribe(persist);
