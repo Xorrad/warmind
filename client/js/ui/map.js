@@ -60,6 +60,24 @@ function roadPath({ points }) {
     return `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}`;
 }
 
+/** Width of the band of a faction's colour along its borders, and along the country's frontier (map units). */
+const BAND = 4.5;
+const FRONTIER_BAND = 5;
+
+/**
+ * A band along a border, on the side of one province: the border moved
+ * by `half` towards the inside of `polygon` (whichever side most of a few
+ * test points say), as path data, to be stroked `2 × half` wide.
+ * @param {[number, number][]} points The border.
+ * @param {[number, number][]} polygon The province on the band's side.
+ */
+function inwardBand(points, polygon, half) {
+    const left = offsetLine(points, half);
+    const samples = [0.25, 0.5, 0.75].map((t) => left[Math.min(left.length - 1, Math.floor(t * left.length))]);
+    const inside = samples.filter((pt) => inPolygon(pt, polygon)).length;
+    return roadPath({ points: inside >= 2 ? left : offsetLine(points, -half) });
+}
+
 /** Half the gap between the two lines of a medium road (map units). */
 const MEDIUM_ROAD_HALF_GAP = 0.95;
 
@@ -288,7 +306,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     container.append(tooltip);
     let tooltipId = null;
     const hideTooltip = () => {
-        tooltip.hidden = true;
+        // (only when shown: setting `hidden` again repaints the map, see map-frame.js)
+        if (!tooltip.hidden) tooltip.hidden = true;
         tooltipId = null;
     };
     svg.addEventListener('pointermove', (e) => {
@@ -608,52 +627,28 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 lines[kind].map((d) => el('path', { class: `border-${kind}`, d })),
             ),
         );
-        // Bands: per faction, its borders with other factions, clipped to it
-        const defs = el('defs');
+        // Bands: per faction, along its borders with other factions, on its
+        // own side (the border moved inwards by half the band: no clipping,
+        // which would cost on every tile the browser draws)
         const bands = [];
-        const outline = (ids) =>
-            ids
-                .map(
-                    (id) =>
-                        `M${outlinesById
-                            .get(id)
-                            .map((pt) => pt.join(','))
-                            .join('L')}Z`,
+        for (const f of map.factions) {
+            const d = lines.runs
+                .filter((r) => r.kind === 'faction')
+                .flatMap((r) =>
+                    [r.a, r.b]
+                        .filter((id) => map.provinces[id].owner === f.id)
+                        .map((id) => inwardBand(r.points, outlinesById.get(id), BAND / 2)),
                 )
                 .join('');
-        const clip = (id, ids) => {
-            const c = el('clipPath', { id });
-            c.append(el('path', { d: outline(ids) }));
-            defs.append(c);
-            return `url(#${id})`;
-        };
-        const land = map.provinces.filter((q) => q.owner >= 0);
-        for (const f of map.factions) {
-            const own = land.filter((q) => q.owner === f.id).map((q) => q.id);
-            const d = lines.runs
-                .filter((r) => r.kind === 'faction' && [r.a, r.b].some((id) => map.provinces[id].owner === f.id))
-                .map((r) => r.d)
-                .join('');
-            if (!own.length || !d) continue;
-            bands.push(el('path', { class: 'band', d, stroke: bandInk(f.color), 'clip-path': clip(`${CONTENT_ID}-band-${f.id}`, own) }));
+            if (d) bands.push(el('path', { class: 'band', d, stroke: bandInk(f.color) }));
         }
         // The country's frontier: a teal band inside
         const frontier = lines.runs
             .filter((r) => r.kind === 'frontier')
-            .map((r) => r.d)
+            .map((r) => inwardBand(r.points, outlinesById.get(r.a), FRONTIER_BAND / 2))
             .join('');
-        if (frontier)
-            bands.push(
-                el('path', {
-                    class: 'band band-frontier',
-                    d: frontier,
-                    'clip-path': clip(
-                        `${CONTENT_ID}-band-country`,
-                        land.map((q) => q.id),
-                    ),
-                }),
-            );
-        bandLayer.replaceChildren(defs, ...bands);
+        if (frontier) bands.push(el('path', { class: 'band band-frontier', d: frontier }));
+        bandLayer.replaceChildren(...bands);
         nameLayer.replaceChildren(...factionNames(map, outlinesById));
     }
 
@@ -1040,27 +1035,16 @@ function foreignLayer({ cells, countries, borders }) {
     }
     const line = (points) => `M${points.map((pt) => pt.map((n) => n.toFixed(1)).join(',')).join('L')}`;
     for (const points of borders.coast) layer.append(el('path', { class: 'foreign-coast', d: line(points) }));
-    // Bands: per country, its borders, clipped to its land
-    const defs = el('defs');
+    // Bands: per country, along its borders, on its own side (see drawBorders)
     countries.forEach((country, i) => {
         const d = [
-            ...borders.national.filter((b) => b.countries.includes(i)).map((b) => line(b.line)),
-            ...borders.frontier.filter((b) => b.country === i).map((b) => line(b.line)),
+            ...borders.national.flatMap((b) =>
+                b.cells.filter((id) => cells[id].country === i).map((id) => inwardBand(b.line, cells[id].polygon, BAND / 2)),
+            ),
+            ...borders.frontier.filter((b) => b.country === i).map((b) => inwardBand(b.line, cells[b.cell].polygon, BAND / 2)),
         ].join('');
-        if (!d) return;
-        const clip = el('clipPath', { id: `${CONTENT_ID}-foreign-${i}` });
-        clip.append(
-            el('path', {
-                d: cells
-                    .filter((c) => !c.sea && c.country === i)
-                    .map((c) => `${line(c.polygon)}Z`)
-                    .join(''),
-            }),
-        );
-        defs.append(clip);
-        layer.append(el('path', { class: 'band', d, stroke: bandInk(country.color), 'clip-path': `url(#${CONTENT_ID}-foreign-${i})` }));
+        if (d) layer.append(el('path', { class: 'band', d, stroke: bandInk(country.color) }));
     });
-    layer.prepend(defs);
     for (const b of borders.national) layer.append(el('path', { class: 'border-faction foreign-border', d: line(b.line) }));
     for (const country of countries) {
         if (!country.label || !country.name) continue;
@@ -1181,7 +1165,7 @@ export function borderLines(map, outlines) {
             if (kind) {
                 const d = `M${run.pts.join('L')}`;
                 out[kind].push(d);
-                out.runs.push({ d, kind, a: p.id, b: run.with });
+                out.runs.push({ d, kind, a: p.id, b: run.with, points: run.pts.map((pt) => pt.split(',').map(Number)) });
             }
             run = null;
         };
