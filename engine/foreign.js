@@ -34,8 +34,8 @@ export const RING_SHARE = 0.45;
 /** Foreign land provinces per neighbouring country (about), and their number. */
 const PROVINCES_PER_COUNTRY = 90;
 const COUNTRIES = [4, 8];
-/** Muted atlas colours for the neighbouring countries. */
-export const COUNTRY_COLORS = ['#e6d7b5', '#d7dcbd', '#e8cfc2', '#d3d9d6', '#e2d1dc', '#dcd0b3', '#cfdcc6', '#e9dcc3'];
+/** Colours of the neighbouring countries (their border bands, faded like the factions'). */
+export const COUNTRY_COLORS = ['#8a6f9e', '#5f8f6f', '#b0784a', '#6a7fae', '#a65a5a', '#8f8a42', '#4f8f9a', '#9a6a80'];
 
 /**
  * @typedef {object} ForeignCell
@@ -57,8 +57,9 @@ export const COUNTRY_COLORS = ['#e6d7b5', '#d7dcbd', '#e8cfc2', '#d3d9d6', '#e2d
  * @property {ForeignCell[]} cells
  * @property {[number, number][][]} frontier Version 1 maps: the jagged frontier along the map's edges.
  * @property {ForeignCountry[]} countries
- * @property {{ national: [number, number][][], coast: [number, number][][] }} borders
- *   Lines between two countries, and between foreign land and sea.
+ * @property {{ national: { line: [number, number][], countries: number[] }[], frontier: { line: [number, number][], country: number }[], coast: [number, number][][] }} borders
+ *   Lines between two neighbouring countries (and which), between one and
+ *   the country (the frontier, from abroad), and between foreign land and sea.
  */
 
 const cache = new Map();
@@ -230,13 +231,20 @@ function generateForeign(map) {
     );
 
     // Borders drawn: between two countries, and coasts
-    const borders = { national: [], coast: [] };
+    const borders = { national: [], frontier: [], coast: [] };
     for (const e of edges) {
         if (e.cells.length !== 2) continue;
         const [a, b] = e.cells.map((site) => bySite.get(site));
+        // A foreign province and a land province of the country: the frontier
+        if (Boolean(a) !== Boolean(b)) {
+            const cell = a ?? b;
+            const other = a ? e.cells[1] : e.cells[0];
+            if (!cell.sea && national(other) && !own[other].sea) borders.frontier.push({ line: e.line, country: cell.country });
+            continue;
+        }
         if (!a || !b || (a.sea && b.sea)) continue;
         if (a.sea !== b.sea) borders.coast.push(e.line);
-        else if (a.country !== b.country) borders.national.push(e.line);
+        else if (a.country !== b.country) borders.national.push({ line: e.line, countries: [a.country, b.country] });
     }
     // (the country's own seas meet foreign land too: coasts)
     const nationalSea = new Set(own.flatMap((c, i) => (c.national && c.sea ? [i] : [])));

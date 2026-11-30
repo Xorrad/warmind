@@ -2692,8 +2692,8 @@ input[type='radio'] {
     stroke-linejoin: round;
 }
 
-/* Neighbouring countries: national borders (dash-dot, as on an atlas)
-   and coasts; no borders between their own provinces */
+/* Neighbouring countries: national borders and coasts; no borders
+   between their own provinces */
 .foreign-border,
 .foreign-coast {
     fill: none;
@@ -2701,11 +2701,7 @@ input[type='radio'] {
     pointer-events: none;
 }
 
-.foreign-border {
-    stroke: #3a332b;
-    stroke-width: 1.5;
-    stroke-dasharray: 9 3 2 3;
-}
+/* (between two countries: drawn like the factions' borders, .border-faction) */
 
 .foreign-coast {
     stroke: #5b7f8c;

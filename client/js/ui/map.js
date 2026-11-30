@@ -974,9 +974,11 @@ export function fadedInk(hex) {
 
 /**
  * Foreign lands: plain land, with only the neighbouring countries'
- * national borders (dash-dot, as on an atlas, none between their own
- * provinces), coasts and names; or sea where the map's edge is sea. Not
- * clickable (clicks on them reach the map as clicks on nothing).
+ * national borders (none between their own provinces), drawn like the
+ * factions': a thin dark line with a band of each country's colour on its
+ * own side (also along the frontier, from abroad); coasts and names; or
+ * sea where the map's edge is sea. Not clickable (clicks on them reach the
+ * map as clicks on nothing).
  * @param {import('/engine/foreign.js').ForeignLands} foreign
  */
 function foreignLayer({ cells, countries, borders }) {
@@ -990,7 +992,28 @@ function foreignLayer({ cells, countries, borders }) {
     }
     const line = (points) => `M${points.map((pt) => pt.map((n) => n.toFixed(1)).join(',')).join('L')}`;
     for (const points of borders.coast) layer.append(el('path', { class: 'foreign-coast', d: line(points) }));
-    for (const points of borders.national) layer.append(el('path', { class: 'foreign-border', d: line(points) }));
+    // Bands: per country, its borders, clipped to its land
+    const defs = el('defs');
+    countries.forEach((country, i) => {
+        const d = [
+            ...borders.national.filter((b) => b.countries.includes(i)).map((b) => line(b.line)),
+            ...borders.frontier.filter((b) => b.country === i).map((b) => line(b.line)),
+        ].join('');
+        if (!d) return;
+        const clip = el('clipPath', { id: `${CONTENT_ID}-foreign-${i}` });
+        clip.append(
+            el('path', {
+                d: cells
+                    .filter((c) => !c.sea && c.country === i)
+                    .map((c) => `${line(c.polygon)}Z`)
+                    .join(''),
+            }),
+        );
+        defs.append(clip);
+        layer.append(el('path', { class: 'band', d, stroke: bandInk(country.color), 'clip-path': `url(#${CONTENT_ID}-foreign-${i})` }));
+    });
+    layer.prepend(defs);
+    for (const b of borders.national) layer.append(el('path', { class: 'border-faction foreign-border', d: line(b.line) }));
     for (const country of countries) {
         if (!country.label || !country.name) continue;
         const label = el('text', { class: 'foreign-name', x: country.label[0].toFixed(1), y: country.label[1].toFixed(1) });

@@ -48,6 +48,8 @@ describe('foreign lands', () => {
                     expect(foreign.countries[c.country].color).not.toBe(foreign.countries[m.country].color);
             }
         expect(foreign.borders.national.length).toBeGreaterThan(0);
+        for (const b of foreign.borders.national) expect(b.countries[0]).not.toBe(b.countries[1]);
+        expect(foreign.borders.frontier.length).toBeGreaterThan(0);
     });
 
     it('have a town or village in each province bordering the country, on the road network', () => {
