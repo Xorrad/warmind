@@ -62,15 +62,13 @@
     stroke-width: 4;
 }
 
+/* Capital names: plain black ink, no halo */
 .province-label {
     font-size: 15px;
     font-weight: 600;
-    fill: var(--ink);
+    fill: #000;
     text-anchor: middle;
     pointer-events: none;
-    paint-order: stroke;
-    stroke: rgba(243, 233, 207, 0.85);
-    stroke-width: 3px;
 }
 
 /* ---------- Province info card ---------- */
@@ -2024,7 +2022,6 @@ input[type='radio'] {
     font-weight: 600;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    fill: var(--ink);
 }
 
 .unit-box {
@@ -2851,15 +2848,11 @@ input[type='radio'] {
     fill: #1f1914;
 }
 
-/* Town and village names: shown from a zoom level up */
+/* Town and village names: shown from a zoom level up, in plain black ink */
 .place-name {
     display: none;
     font-family: var(--font);
-    fill: var(--ink);
-    paint-order: stroke;
-    stroke: rgba(240, 230, 205, 0.75);
-    stroke-width: 1.6;
-    stroke-linejoin: round;
+    fill: #000;
 }
 
 /* Towns: bold upright capitals; villages: capitalised italics */
@@ -2875,7 +2868,6 @@ input[type='radio'] {
     font-size: 5.5px;
     font-style: italic;
     text-transform: capitalize;
-    fill: var(--ink-muted);
 }
 
 .map.zoom-towns .town-name,
