@@ -2722,6 +2722,86 @@ input[type='radio'] {
     stroke-linecap: round;
 }
 
+/* Roads and settlements (settlements.js): drawn only, clicks go through */
+.roads,
+.settlements {
+    pointer-events: none;
+}
+
+.roads path {
+    fill: none;
+    stroke-linecap: round;
+}
+
+.roads path {
+    stroke-linejoin: round;
+}
+
+/* Road classes, as on an atlas: highways red, medium roads a doubled
+   dark line (a dark stroke with a paper core), small roads a thin line */
+.road-highway {
+    stroke: #b2392b;
+    stroke-width: 2.4;
+}
+
+.road-medium {
+    stroke: #2a2017;
+    stroke-width: 2.6;
+}
+
+.road-medium-core {
+    stroke: #f1e8d2;
+    stroke-width: 1.1;
+}
+
+.road-small {
+    stroke: #2a2017;
+    stroke-width: 0.8;
+}
+
+/* Settlements, as on an atlas: a town is a dot in a dotted ring, a
+   village a dot */
+.town {
+    fill: #1f1914;
+}
+
+.town-ring {
+    fill: none;
+    stroke: #1f1914;
+    stroke-width: 0.8;
+    stroke-dasharray: 1.2 1.4;
+}
+
+.village {
+    fill: #1f1914;
+}
+
+/* Town and village names: shown from a zoom level up */
+.place-name {
+    display: none;
+    font-family: var(--font);
+    fill: var(--ink);
+    paint-order: stroke;
+    stroke: rgba(240, 230, 205, 0.75);
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+}
+
+.town-name {
+    font-size: 7.5px;
+}
+
+.village-name {
+    font-size: 5.5px;
+    font-style: italic;
+    fill: var(--ink-muted);
+}
+
+.map.zoom-towns .town-name,
+.map.zoom-villages .village-name {
+    display: inline;
+}
+
 /* ---------- Atlas style (political view) ---------- */
 
 /* The hand-drawn terrain (icons, waves) shows in the terrain view only */
@@ -2763,6 +2843,11 @@ input[type='radio'] {
     text-anchor: middle;
     fill: #4b7584;
     fill-opacity: 0.85;
+}
+
+/* Faction names: hidden when zoomed in (town names take over) */
+.map.zoom-towns .faction-names {
+    display: none;
 }
 
 /* Rivers (wider downstream) and lakes */

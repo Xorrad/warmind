@@ -10,11 +10,92 @@ import { movesLeft } from '/engine/units.js';
 import { foreignRing, withFrontier } from '/engine/foreign.js';
 import { createRng } from '/engine/rng.js';
 import { createMapFrame } from './map-frame.js';
+import { settlementsOf, roadPath } from './settlements.js';
 import { riversOf } from './rivers.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Outer share of the foreign lands that fades into the paper. */
 const EDGE_FADE_SHARE = 0.3;
+/** Grid (map units) of the cells kept clear of terrain icons: roads and settlements. */
+const CLEAR_CELL = 5;
+
+/**
+ * The cells of a CLEAR_CELL grid taken by roads (sampled along them) and
+ * settlements (a small disc around each), as "x,y" keys.
+ * @param {ReturnType<typeof settlementsOf>} places
+ */
+function occupiedCells({ settlements, roads }) {
+    const cells = new Set();
+    const mark = (x, y) => cells.add(`${Math.floor(x / CLEAR_CELL)},${Math.floor(y / CLEAR_CELL)}`);
+    for (const { points } of roads)
+        for (let s = 1; s < points.length; s++) {
+            const [[ax, ay], [bx, by]] = [points[s - 1], points[s]];
+            const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 2));
+            for (let i = 0; i <= n; i++) {
+                const [x, y] = [ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n];
+                for (const [dx, dy] of [
+                    [0, 0],
+                    [3, 0],
+                    [-3, 0],
+                    [0, 3],
+                    [0, -3],
+                ])
+                    mark(x + dx, y + dy);
+            }
+        }
+    for (const {
+        at: [x, y],
+        kind,
+    } of settlements) {
+        const r = kind === 'village' ? 7 : 10;
+        for (let dx = -r; dx <= r; dx += CLEAR_CELL / 2)
+            for (let dy = -r; dy <= r; dy += CLEAR_CELL / 2) if (dx * dx + dy * dy <= r * r) mark(x + dx, y + dy);
+    }
+    return cells;
+}
+
+/** Roads: one element each (skipped out of view), highways solid, roads dotted. */
+function roadLayer(roads) {
+    const layer = el('g', { class: 'roads' });
+    // Small roads first, then medium (a doubled line: dark, with a paper
+    // core), highways over them; one element per road
+    for (const r of roads) if (r.kind === 'small') layer.append(el('path', { class: 'road-small', d: roadPath(r) }));
+    for (const r of roads)
+        if (r.kind === 'medium') {
+            const d = roadPath(r);
+            layer.append(el('path', { class: 'road-medium', d }), el('path', { class: 'road-medium-core', d }));
+        }
+    for (const r of roads) if (r.kind === 'highway') layer.append(el('path', { class: 'road-highway', d: roadPath(r) }));
+    return layer;
+}
+
+/**
+ * Towns (a ring with a dot) and villages (a small ring), with their names:
+ * shown from a zoom level up (classes set by map-frame.js). Capitals are
+ * marked and named by map.js.
+ */
+function settlementLayer(settlements) {
+    const layer = el('g', { class: 'settlements' });
+    const names = el('g', { class: 'place-names' });
+    for (const {
+        at: [x, y],
+        kind,
+        name,
+    } of settlements) {
+        if (kind === 'capital') continue;
+        // As on an atlas: a town is a dot in a dotted ring, a village a dot
+        if (kind === 'town')
+            layer.append(el('circle', { class: 'town-ring', cx: x, cy: y, r: 5.2 }), el('circle', { class: 'town', cx: x, cy: y, r: 2.1 }));
+        else layer.append(el('circle', { class: 'village', cx: x, cy: y, r: 1.5 }));
+        if (!name) continue;
+        const label = el('text', { class: `place-name ${kind}-name`, x: x + (kind === 'town' ? 7 : 3.5), y: y + 2 });
+        label.textContent = name;
+        names.append(label);
+    }
+    layer.append(names);
+    return layer;
+}
+
 /** Every sea, in the country and around it: one light blue. */
 const SEA = '#b7d2dc';
 /** Mountain ranges: a soft brown, like the relief shading of an atlas. */
@@ -114,6 +195,10 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         const provinceLayer = el('g', { class: 'provinces' });
         const waveLayer = el('g', { class: 'waves' });
         const iconLayer = el('g', { class: 'icons' });
+        // Towns, villages and roads; terrain icons keep clear of them
+        const places = settlementsOf(map);
+        const occupied = occupiedCells(places);
+        const isClear = ([x, y]) => !occupied.has(`${Math.floor(x / CLEAR_CELL)},${Math.floor(y / CLEAR_CELL)}`);
         outlinesById.clear();
         mountainsOf.clear();
         // Overlays (mountain ranges) lie on top of the borders they follow
@@ -154,7 +239,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             } else provinceLayer.append(path);
             // Terrain icons (trees, mountains, hills, grass), fading
             // out towards the edges
-            const icons = terrainIcons(p, shape, map);
+            const icons = terrainIcons(p, shape, map, isClear);
             if (icons) iconLayer.append(icons);
             // Seas: a faint texture of waves
             if (p.terrain === 'sea') waveLayer.append(waveTexture(path.getAttribute('d')));
@@ -187,8 +272,10 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             waterLayer(riversOf(map)),
             bandLayer,
             borderLayer,
+            roadLayer(places.roads),
             iconLayer,
             overlayLayer,
+            settlementLayer(places.settlements),
             seaNames(
                 map,
                 foreign.cells.filter((c) => c.sea),
@@ -789,7 +876,7 @@ export function borderLines(map, outlines) {
  * @param {{ step: number, minDepth: number, size: (depth: number) => number, room: number }} o
  * @returns {{ p: [number, number], size: number, depth: number }[]}
  */
-function scatter(poly, rng, { step, minDepth, size, room }) {
+function scatter(poly, rng, { step, minDepth, size, room, allow = () => true }) {
     const xs = poly.map((q) => q[0]);
     const ys = poly.map((q) => q[1]);
     const inside = ([x, y]) => {
@@ -807,7 +894,7 @@ function scatter(poly, rng, { step, minDepth, size, room }) {
     for (let y = Math.min(...ys); y < Math.max(...ys); y += step)
         for (let x = Math.min(...xs); x < Math.max(...xs); x += step) {
             const p = [x + rng.range(-jitter, jitter), y + rng.range(-jitter, jitter)];
-            if (!inside(p)) continue;
+            if (!inside(p) || !allow(p)) continue;
             const depth = depthOf(p);
             if (depth > minDepth) candidates.push({ p, depth, size: size(depth) });
         }
@@ -1003,7 +1090,7 @@ function treePacks(poly, rng, height) {
  * @param {import('/engine/mapgen.js').GameMap} map
  * @returns {SVGGElement|null}
  */
-function terrainIcons(p, poly, map) {
+function terrainIcons(p, poly, map, isClear = () => true) {
     if (p.terrain === 'sea' || p.terrain === 'range') return null;
     const rng = createRng(`${map.seed}:icons:${p.id}`);
     // A lone tree (on hills, among decorations): a species of its latitude
@@ -1013,7 +1100,7 @@ function terrainIcons(p, poly, map) {
     let deco = '';
     // Random sizes within the range, wherever the icon is
     const place = ({ step, minDepth, size: [min, max], room }) =>
-        scatter(poly, rng, { step, minDepth, room, size: () => rng.range(min, max) });
+        scatter(poly, rng, { step, minDepth, room, allow: isClear, size: () => rng.range(min, max) });
 
     const own = TERRAIN_ICONS[p.terrain];
     if (own) {

@@ -37,6 +37,9 @@ const MAX_STRETCH = 1.6;
 const MIN_STRETCH = 0.75;
 /** Wheel zooming counts as one gesture until it pauses this long (ms). */
 const WHEEL_SETTLE = 160;
+/** Zoom levels from which town and village names show. */
+const TOWN_NAMES_ZOOM = 1.8;
+const VILLAGE_NAMES_ZOOM = 3;
 /** Pointer moves below this many px are clicks, not drags. */
 const DRAG_THRESHOLD = 4;
 
@@ -262,6 +265,9 @@ export function createMapFrame(container, svg, contentId) {
         const zoom = base.w / view.w;
         // Draggable whenever some of the map is out of view
         container.classList.toggle('pannable', view.w < bounds.width - 0.5 || view.h < bounds.height - 0.5);
+        // Place names shown from a zoom level up (CSS)
+        container.classList.toggle('zoom-towns', zoom >= TOWN_NAMES_ZOOM);
+        container.classList.toggle('zoom-villages', zoom >= VILLAGE_NAMES_ZOOM);
         zoomIn.disabled = zoom >= MAX_ZOOM - 0.001;
         zoomOut.disabled = zoomFit.disabled = zoom <= 1.001;
         renderRuler();
