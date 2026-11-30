@@ -2765,6 +2765,35 @@ input[type='radio'] {
     fill-opacity: 0.85;
 }
 
+/* Rivers (wider downstream) and lakes */
+.water {
+    pointer-events: none;
+}
+
+.river {
+    fill: none;
+    stroke: #4f8fab;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.river-0 {
+    stroke-width: 1.1;
+}
+
+.river-1 {
+    stroke-width: 1.7;
+}
+
+.river-2 {
+    stroke-width: 2.4;
+}
+
+.lake {
+    stroke: #4f8fab;
+    stroke-width: 0.8;
+}
+
 /* Mountain ranges on the atlas: light relief, thin brown peaks */
 .map:not(.terrain-mode) .mountain {
     fill: #ece2cb;

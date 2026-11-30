@@ -10,6 +10,7 @@ import { movesLeft } from '/engine/units.js';
 import { foreignRing, withFrontier } from '/engine/foreign.js';
 import { createRng } from '/engine/rng.js';
 import { createMapFrame } from './map-frame.js';
+import { riversOf } from './rivers.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Outer share of the foreign lands that fades into the paper. */
@@ -183,6 +184,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             provinceLayer,
             waveLayer,
             graticule(map, foreign.ring),
+            waterLayer(riversOf(map)),
             bandLayer,
             borderLayer,
             iconLayer,
@@ -434,6 +436,23 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             return selectedId;
         },
     };
+}
+
+/** Rivers (wider downstream, in three stretches) and lakes, in the sea's blue. */
+function waterLayer({ rivers, lakes }) {
+    const layer = el('g', { class: 'water' });
+    const f = (n) => n.toFixed(1);
+    for (const { points } of rivers) {
+        const third = Math.ceil(points.length / 3);
+        for (let part = 0; part < 3; part++) {
+            const piece = points.slice(part * third, (part + 1) * third + 1);
+            if (piece.length < 2) continue;
+            layer.append(el('path', { class: `river river-${part}`, d: `M${piece.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}` }));
+        }
+    }
+    for (const { points } of lakes)
+        layer.append(el('path', { class: 'lake', d: `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}Z`, fill: SEA }));
+    return layer;
 }
 
 /** Atlas colours: the faded ink, muted further and lightened with the paper. */
