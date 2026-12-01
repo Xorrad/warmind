@@ -48,8 +48,14 @@ const ABROAD = 20;
 const FOREIGN_RIVERS = 3;
 /** Rivers stop this far from the edge of the drawn map (and end in a lake there). */
 const EDGE_STOP = 45;
-/** Lakes: radius range (map units). */
-const LAKE_RADIUS = [5, 8];
+/** Lake sizes: the share of lakes of each, and their radius range (map units). */
+const LAKE_SIZES = [
+    { share: 0.45, radius: [5, 9] },
+    { share: 0.35, radius: [9, 16] },
+    { share: 0.2, radius: [16, 28] },
+];
+/** A lake keeps this far from the middle of every province (units, capitals stand there). */
+const LAKE_CLEARANCE = 10;
 
 /**
  * @typedef {{ points: [number, number][], lake: boolean }} River From its source to its mouth.
@@ -202,12 +208,15 @@ function generateRivers(map) {
         while (!stop() && !isSea(path.at(-1)) && !offMap(path.at(-1)) && beyond.nextOf(path.at(-1))) path.push(beyond.nextOf(path.at(-1)));
         return path;
     };
+    /** How large a lake at a point may be: clear of every province's middle. */
+    const centres = map.provinces.filter((p) => p.terrain !== 'sea' && p.terrain !== 'range').map((p) => p.center);
+    const roomAt = ([x, y]) => Math.min(...centres.map(([cx, cy]) => Math.hypot(cx - x, cy - y))) / Math.SQRT2 - LAKE_CLEARANCE;
     /** Every river leads to the sea, into another river, or else into a lake at its end. */
     const endInLake = (path) => {
         const end = path.at(-1);
         if (path.length > 1 && onRiver.has(end.key)) return;
         if (isSea(end)) return;
-        lakes.push({ at: end.at, points: lakeOutline(end.at, rng) });
+        lakes.push({ at: end.at, points: lakeOutline(end.at, rng, roomAt(end.at)) });
     };
 
     // Sources: points far enough from the sea, by hills, mountains or a
@@ -270,7 +279,7 @@ function generateRivers(map) {
         // Some rise from a lake
         const lake = rng.next() < LAKE_SOURCES;
         rivers.push({ points: path.map((pt) => pt.at), lake });
-        if (lake) lakes.push({ at: source.at, points: lakeOutline(source.at, rng) });
+        if (lake) lakes.push({ at: source.at, points: lakeOutline(source.at, rng, roomAt(source.at)) });
     }
 
     // A few rising abroad, near the country, and flowing into it
@@ -333,21 +342,34 @@ function generateRivers(map) {
         record(path);
         const lake = rng.next() < LAKE_SOURCES;
         rivers.push({ points: path.map((pt) => pt.at), lake });
-        if (lake) lakes.push({ at: source.at, points: lakeOutline(source.at, rng) });
+        if (lake) lakes.push({ at: source.at, points: lakeOutline(source.at, rng, roomAt(source.at)) });
         made++;
     }
     return { rivers, lakes, borders };
 }
 
-/** A small irregular lake around a point. */
-function lakeOutline([x, y], rng) {
-    const r = rng.range(...LAKE_RADIUS);
-    const n = 12;
-    const phase = rng.range(0, Math.PI * 2);
+/**
+ * An irregular lake around a point: mostly small, some larger (LAKE_SIZES),
+ * at most `room` across in radius; drawn out in a random direction, with
+ * bays and headlands (a few waves of random size around it) and a little
+ * roughness. Star-shaped around the point, so it never crosses itself.
+ */
+function lakeOutline([x, y], rng, room = Infinity) {
+    let pick = rng.next();
+    const size = LAKE_SIZES.find((sz) => (pick -= sz.share) < 0) ?? LAKE_SIZES[0];
+    const r = Math.max(3, Math.min(room, rng.range(...size.radius)));
+    const stretch = rng.range(1, 1.9);
+    const turn = rng.range(0, Math.PI);
+    const waves = [2, 3, 4, 5, 7].map((k) => ({ k, size: rng.range(0, 0.32 / Math.sqrt(k - 1)), phase: rng.range(0, Math.PI * 2) }));
+    const n = 32;
     return Array.from({ length: n }, (_, i) => {
         const a = (i / n) * Math.PI * 2;
-        const rr = r * (1 + 0.22 * Math.sin(2 * a + phase) + rng.range(-0.08, 0.08));
-        return [Math.round((x + Math.cos(a) * rr * 1.3) * 10) / 10, Math.round((y + Math.sin(a) * rr) * 10) / 10];
+        const wobble = waves.reduce((sum, w) => sum + w.size * Math.sin(w.k * a + w.phase), 0);
+        const rr = r * Math.max(0.4, 1 + wobble + rng.range(-0.05, 0.05));
+        // (drawn out along `turn`, then turned)
+        const [u, v] = [Math.cos(a) * rr * Math.sqrt(stretch), (Math.sin(a) * rr) / Math.sqrt(stretch)];
+        const [px, py] = [u * Math.cos(turn) - v * Math.sin(turn), u * Math.sin(turn) + v * Math.cos(turn)];
+        return [Math.round((x + px) * 10) / 10, Math.round((y + py) * 10) / 10];
     });
 }
 
