@@ -3015,25 +3015,40 @@ input[type='radio'] {
     stroke-width: 0.8;
 }
 
-/* Mountain ranges in the political view: no peaks, a hatch of dashed
-   lines and a dark outline */
+/* Mountain ranges in the political view, as on an old atlas: no peaks
+   (those are the terrain view's), a pale ground shaded at its edge, and
+   its ridge with hachures down both slopes (map.js: rangeRelief) */
 .map:not(.terrain-mode) .mountains {
     display: none;
 }
 
-/* (strokes clipped to the range: a dark edge fading inwards) */
+/* (strokes clipped to the range: an edge shaded inwards) */
 .range-outline {
     fill: none;
-    stroke: #23211e;
+    stroke: #6b5741;
     stroke-linejoin: round;
     pointer-events: none;
 }
 
-.map.terrain-mode .range-outline {
-    display: none;
+.range-relief {
+    fill: none;
+    pointer-events: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
 }
 
-.range-hatch {
-    stroke-width: 0.9;
-    stroke-dasharray: 2.2 1.6;
+.range-hachures {
+    stroke: #5e4c39;
+    stroke-width: 0.55;
+    stroke-opacity: 0.85;
+}
+
+.range-ridge {
+    stroke: #4a3b2b;
+    stroke-width: 1.3;
+}
+
+.map.terrain-mode .range-outline,
+.map.terrain-mode .range-relief {
+    display: none;
 }

@@ -182,6 +182,8 @@ export function generateMap(options = {}) {
         });
     }
     for (const r of ranges) {
+        // (its ridge line, kept for drawing the range: see map.js)
+        const spine = smooth(r.spine, o.ranges.smoothing ?? 2);
         result.push({
             id: result.length,
             name: `${uniqueName(rng, used)} Range`,
@@ -191,7 +193,8 @@ export function generateMap(options = {}) {
             neighbours: [],
             borders: remap(r.borders),
             center: roundPoint(r.spine[Math.floor(r.spine.length / 2)]),
-            polygon: roundPolygon(ribbon(rng, smooth(r.spine, o.ranges.smoothing ?? 2), o.ranges.width, o.ranges.rough)),
+            polygon: roundPolygon(ribbon(rng, spine, o.ranges.width, o.ranges.rough)),
+            spine: roundPolygon(spine),
         });
     }
     const factions = capitals.map((capital, id) => ({

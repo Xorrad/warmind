@@ -63,6 +63,15 @@ const LOOPS = { highway: { factor: 1.6, reach: Infinity }, medium: { factor: 2, 
 const HIGHWAY_TERRAIN = 2;
 const MEANDER = 1.6;
 const MEANDER_WAVE = 6;
+/**
+ * Highways go through the towns near their way: a town at most
+ * WAYPOINT_REACH map units (and WAYPOINT_SHARE of the highway's length)
+ * from the straight line between two capitals, and adding at most
+ * WAYPOINT_DETOUR of that length, is a stop on it.
+ */
+const WAYPOINT_REACH = 80;
+const WAYPOINT_SHARE = 0.25;
+const WAYPOINT_DETOUR = 0.3;
 /** Towns this close to a highway (map units) are linked to it if the way by road is long. */
 const HIGHWAY_SPUR = 110;
 const HIGHWAY_SPUR_DETOUR = 1.7;
@@ -252,13 +261,53 @@ function generateSettlements(map) {
     };
 
     /** A class of roads over `nodes` (settlement indices): connect them, then add loops. */
+    /** The country's towns near the straight way from place i to place j, in order along it (highway stops). */
+    const towns = settlements.flatMap((st, k) => (st.kind === 'town' && !st.foreign ? [k] : []));
+    const stopsBetween = (i, j) => {
+        const [a, b] = [settlements[i].at, settlements[j].at];
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        const length = Math.hypot(dx, dy);
+        const stops = [];
+        for (const k of towns) {
+            const [px, py] = settlements[k].at;
+            const t = ((px - a[0]) * dx + (py - a[1]) * dy) / (length * length);
+            if (t <= 0.05 || t >= 0.95) continue;
+            const off = Math.abs((px - a[0]) * dy - (py - a[1]) * dx) / length;
+            if (off <= Math.min(WAYPOINT_REACH, length * WAYPOINT_SHARE)) stops.push({ k, t });
+        }
+        stops.sort((u, v) => u.t - v.t);
+        // Keep those that lengthen the way little (the nearest to the line first)
+        const way = (ks) =>
+            ks.reduce(
+                (sum, k, n) =>
+                    n
+                        ? sum +
+                          Math.hypot(
+                              settlements[k].at[0] - settlements[ks[n - 1]].at[0],
+                              settlements[k].at[1] - settlements[ks[n - 1]].at[1],
+                          )
+                        : 0,
+                0,
+            );
+        let kept = [];
+        for (const { k } of stops) {
+            const tried = [...kept, k];
+            if (way([i, ...tried, j]) <= length * (1 + WAYPOINT_DETOUR)) kept = tried;
+        }
+        return kept;
+    };
+    /** Link i and j, through the highway stops between them for a highway. */
+    const link = (i, j, kind, maxDetour) => {
+        const legs = kind === 'highway' ? [i, ...stopsBetween(i, j), j] : [i, j];
+        for (let n = 1; n < legs.length; n++) build(legs[n - 1], legs[n], kind, maxDetour);
+    };
     const network = (nodes, kind, maxDetour) => {
         const links = candidates(nodes.map((i) => settlements[i])).map((l) => ({ ...l, i: nodes[l.i], j: nodes[l.j] }));
-        for (const { i, j } of links) if (!all.same(i, j)) build(i, j, kind, maxDetour);
+        for (const { i, j } of links) if (!all.same(i, j)) link(i, j, kind, maxDetour);
         const { factor, reach } = LOOPS[kind];
         for (const { i, j, length } of links) {
             if (length > reach) continue;
-            if (roadDistance(i, j, length * factor) > length * factor) build(i, j, kind, maxDetour);
+            if (roadDistance(i, j, length * factor) > length * factor) link(i, j, kind, maxDetour);
         }
     };
     const indices = (pred) => settlements.flatMap((s, i) => (pred(s) ? [i] : []));
