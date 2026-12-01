@@ -10,7 +10,8 @@
  * on high ground (by hills, mountains or a range) far enough inland,
  * spaced apart, some from a lake, and follow that way down, ending at the
  * sea, at the frontier, or where they meet another river (a tributary).
- * They never run under a mountain range.
+ * They never run under a mountain range. A river that reaches neither
+ * the sea nor another river ends in a lake (and never runs off the map).
  *
  * The foreign provinces around the country are part of the network:
  * rivers flow out of the country into foreign land (to a foreign sea, or
@@ -45,12 +46,14 @@ const OFF_MAP = 150;
 const ABROAD = 20;
 /** Rivers rising abroad (near the country) and flowing into it. */
 const FOREIGN_RIVERS = 3;
+/** Rivers stop this far from the edge of the drawn map (and end in a lake there). */
+const EDGE_STOP = 45;
 /** Lakes: radius range (map units). */
 const LAKE_RADIUS = [5, 8];
 
 /**
  * @typedef {{ points: [number, number][], lake: boolean }} River From its source to its mouth.
- * @typedef {{ points: [number, number][] }} Lake An outline.
+ * @typedef {{ at: [number, number], points: [number, number][] }} Lake Its middle and outline.
  * @typedef {{ rivers: River[], lakes: Lake[], borders: Set<string> }} Rivers
  *   `borders`: the province pairs a river runs between, as borderKey(a, b).
  */
@@ -187,13 +190,24 @@ function generateRivers(map) {
     // ... and from there on, to a sea or off the map (drawn only)
     const beyond = downstream((pt) => (isSea(pt) || offMap(pt) ? 0 : null));
     /** A river's course from a source: down to its mouth, or into a river already there. */
+    // (the edge of the drawn map: a river never runs off it, it ends in a
+    // lake EDGE_STOP before it)
+    const ring = foreign.ring;
+    const nearEdge = ({ at: [x, y] }) => Math.min(x + ring, y + ring, map.width + ring - x, map.height + ring - y) < EDGE_STOP;
     const course = (source) => {
         const path = [source];
         const joined = () => path.length > 1 && onRiver.has(path.at(-1).key);
-        while (main.nextOf(path.at(-1)) && !joined()) path.push(main.nextOf(path.at(-1)));
-        while (!joined() && !isSea(path.at(-1)) && !offMap(path.at(-1)) && beyond.nextOf(path.at(-1)))
-            path.push(beyond.nextOf(path.at(-1)));
+        const stop = () => joined() || nearEdge(path.at(-1));
+        while (main.nextOf(path.at(-1)) && !stop()) path.push(main.nextOf(path.at(-1)));
+        while (!stop() && !isSea(path.at(-1)) && !offMap(path.at(-1)) && beyond.nextOf(path.at(-1))) path.push(beyond.nextOf(path.at(-1)));
         return path;
+    };
+    /** Every river leads to the sea, into another river, or else into a lake at its end. */
+    const endInLake = (path) => {
+        const end = path.at(-1);
+        if (path.length > 1 && onRiver.has(end.key)) return;
+        if (isSea(end)) return;
+        lakes.push({ at: end.at, points: lakeOutline(end.at, rng) });
     };
 
     // Sources: points far enough from the sea, by hills, mountains or a
@@ -251,11 +265,12 @@ function generateRivers(map) {
             const pair = sides(path[i - 1], path[i]);
             if (pair && pair.every((id) => id >= 0)) borders.add(borderKey(pair[0], pair[1]));
         }
+        endInLake(path);
         record(path);
         // Some rise from a lake
         const lake = rng.next() < LAKE_SOURCES;
         rivers.push({ points: path.map((pt) => pt.at), lake });
-        if (lake) lakes.push({ points: lakeOutline(source.at, rng) });
+        if (lake) lakes.push({ at: source.at, points: lakeOutline(source.at, rng) });
     }
 
     // A few rising abroad, near the country, and flowing into it
@@ -283,6 +298,7 @@ function generateRivers(map) {
             const pair = sides(path[i - 1], path[i]);
             if (pair && pair.every((id) => id >= 0)) borders.add(borderKey(pair[0], pair[1]));
         }
+        endInLake(path);
         record(path);
         rivers.push({ points: path.map((pt) => pt.at), lake: false });
         inflowing++;
@@ -313,10 +329,11 @@ function generateRivers(map) {
             const pair = sides(path[i - 1], path[i]);
             if (pair && pair.every((id) => id >= 0)) borders.add(borderKey(pair[0], pair[1]));
         }
+        endInLake(path);
         record(path);
         const lake = rng.next() < LAKE_SOURCES;
         rivers.push({ points: path.map((pt) => pt.at), lake });
-        if (lake) lakes.push({ points: lakeOutline(source.at, rng) });
+        if (lake) lakes.push({ at: source.at, points: lakeOutline(source.at, rng) });
         made++;
     }
     return { rivers, lakes, borders };
