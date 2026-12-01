@@ -99,3 +99,24 @@ describe('roads at town and capital signs', () => {
         expect(cutOut(line, [])).toEqual([line]);
     });
 });
+
+describe('town and village names', () => {
+    it('are written where they cross no road, nearly always', async () => {
+        const { placeLabels } = await import('../client/js/ui/map.js');
+        const map = generateMap({ seed: 'warmind', version: MAP_VERSION });
+        const { settlements, roads } = settlementsOf(map);
+        const national = settlements.filter((s) => !s.foreign);
+        const labels = placeLabels(national, roads);
+        const points = roads.flatMap((r) => r.points);
+        const size = { town: [7, 4.9], village: [5.5, 3.3] };
+        let crossing = 0;
+        for (const { kind, name, spot } of labels) {
+            const [h, letter] = size[kind];
+            const w = name.length * letter;
+            const left = spot.anchor === 'start' ? spot.x : spot.anchor === 'end' ? spot.x - w : spot.x - w / 2;
+            if (points.some(([x, y]) => x >= left && x <= left + w && y >= spot.y - h * 0.75 && y <= spot.y + h * 0.25)) crossing++;
+        }
+        expect(labels.length).toBeGreaterThan(100);
+        expect(crossing / labels.length).toBeLessThan(0.1);
+    });
+});

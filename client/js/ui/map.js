@@ -210,20 +210,25 @@ function roadLayer(roads, settlements) {
  * names: shown from a zoom level up (classes set by map-frame.js). Capitals
  * are marked and named by the map view (markerLayer).
  */
-function settlementLayer(settlements) {
+function settlementLayer(settlements, roads = []) {
     const layer = el('g', { class: 'settlements' });
     const names = el('g', { class: 'place-names' });
     for (const {
         at: [x, y],
         kind,
-        name,
     } of settlements) {
         if (kind === 'capital') continue;
         // As on an atlas: a town is a hollow circle, a village a dot
         if (kind === 'town') layer.append(el('circle', { class: 'town', cx: x, cy: y, r: 3.1 }));
         else layer.append(el('circle', { class: 'village', cx: x, cy: y, r: 1.5 }));
-        if (!name) continue;
-        const label = el('text', { class: `place-name ${kind}-name`, x: x + (kind === 'town' ? 6 : 3.5), y: y + 2 });
+    }
+    for (const { kind, name, spot } of placeLabels(settlements, roads)) {
+        const label = el('text', {
+            class: `place-name ${kind}-name`,
+            x: spot.x.toFixed(1),
+            y: spot.y.toFixed(1),
+            'text-anchor': spot.anchor,
+        });
         label.textContent = name;
         names.append(label);
     }
@@ -231,12 +236,83 @@ function settlementLayer(settlements) {
     return layer;
 }
 
+/**
+ * Size of town and village names (map units, see .town-name and
+ * .village-name): font size, width per letter, and the sign's radius.
+ */
+const LABEL = { town: { size: 7, letter: 4.9, sign: 3.1 }, village: { size: 5.5, letter: 3.3, sign: 1.5 } };
+
+/**
+ * Where to write each town's and village's name: of eight places around
+ * its sign (right first, as on an atlas), the one its text box crosses the
+ * fewest roads, signs and names already placed (towns first). Capitals
+ * are named elsewhere (markerLayer).
+ * @returns {{ at: [number, number], kind: string, name: string, spot: { x: number, y: number, anchor: string } }[]}
+ */
+export function placeLabels(settlements, roads) {
+    // Obstacles filed by square: road points (dense: every few units) and signs
+    const SQUARE = 8;
+    const filed = new Map();
+    const file = (x, y, what) => {
+        const k = `${Math.floor(x / SQUARE)},${Math.floor(y / SQUARE)}`;
+        if (!filed.has(k)) filed.set(k, []);
+        filed.get(k).push([x, y, what]);
+    };
+    for (const r of roads) for (const [x, y] of r.points) file(x, y, 'road');
+    for (const st of settlements) file(st.at[0], st.at[1], 'sign');
+    const placed = [];
+    /** How much a box [x0, y0, x1, y1] is in the way. */
+    const clash = ([x0, y0, x1, y1], self) => {
+        let n = 0;
+        for (let i = Math.floor(x0 / SQUARE); i <= Math.floor(x1 / SQUARE); i++)
+            for (let j = Math.floor(y0 / SQUARE); j <= Math.floor(y1 / SQUARE); j++)
+                for (const [x, y, what] of filed.get(`${i},${j}`) ?? [])
+                    if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && !(what === 'sign' && x === self[0] && y === self[1]))
+                        n += what === 'road' ? 1 : 4;
+        for (const [a0, b0, a1, b1] of placed) if (a0 < x1 && a1 > x0 && b0 < y1 && b1 > y0) n += 8;
+        return n;
+    };
+    const out = [];
+    const order = [...settlements.filter((st) => st.kind === 'town'), ...settlements.filter((st) => st.kind === 'village')];
+    for (const st of order) {
+        if (!st.name) continue;
+        const { size, letter, sign } = LABEL[st.kind];
+        const [x, y] = st.at;
+        const [w, gap] = [st.name.length * letter, sign + 2];
+        // (baseline: the text's box goes from 0.75 size above it to 0.25 below)
+        const spots = [
+            { x: x + gap, y: y + size * 0.3, anchor: 'start' },
+            { x: x - gap, y: y + size * 0.3, anchor: 'end' },
+            { x: x + gap * 0.7, y: y - gap * 0.7, anchor: 'start' },
+            { x: x + gap * 0.7, y: y + gap * 0.7 + size * 0.75, anchor: 'start' },
+            { x: x - gap * 0.7, y: y - gap * 0.7, anchor: 'end' },
+            { x: x - gap * 0.7, y: y + gap * 0.7 + size * 0.75, anchor: 'end' },
+            { x, y: y - gap, anchor: 'middle' },
+            { x, y: y + gap + size * 0.75, anchor: 'middle' },
+        ];
+        let best = null;
+        spots.forEach((spot, rank) => {
+            const left = spot.anchor === 'start' ? spot.x : spot.anchor === 'end' ? spot.x - w : spot.x - w / 2;
+            const box = [left - 0.5, spot.y - size * 0.75 - 0.5, left + w + 0.5, spot.y + size * 0.25 + 0.5];
+            const score = clash(box, st.at) * 10 + rank;
+            if (!best || score < best.score) best = { score, spot, box };
+        });
+        placed.push(best.box);
+        out.push({ at: st.at, kind: st.kind, name: st.name, spot: best.spot });
+    }
+    return out;
+}
+
 /** Every sea, in the country and around it: one light blue. */
 const SEA = '#b7d2dc';
 /** Mountain ranges: a soft brown, like the relief shading of an atlas. */
 const RANGE = '#d3c3a1';
-/** Mountain ranges in the political view: a pale warm ground, as on an atlas (see rangeRelief). */
-const RANGE_ATLAS = '#ded3bb';
+/**
+ * Mountain ranges in the political view: a see-through grey (.terrain-range
+ * fill-opacity), so each part shows the colour of the province beneath it,
+ * greyed out.
+ */
+const RANGE_GREY = '#bdb8ae';
 /** Colour of foreign land: the plain cream of an atlas's other countries. */
 const FOREIGN_LAND = '#ece2c8';
 /** Id of the group holding the whole map (there is one map per page). */
@@ -356,7 +432,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         // Political view: the flat, muted colours of a printed atlas
         if (mode !== 'terrain' && terrain.passable) return atlasInk(map.factions[province.owner].color);
         // Ranges: hatched in the political view, peaks in the terrain view
-        if (province.terrain === 'range') return mode === 'terrain' ? RANGE : RANGE_ATLAS;
+        if (province.terrain === 'range') return mode === 'terrain' ? RANGE : RANGE_GREY;
         return paleInk(terrain.color);
     }
 
@@ -415,7 +491,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 const icons = el('g', { class: 'mountains' });
                 ranges.push([p, icons]);
                 // (and a dark outline, shown in the political view)
-                overlayLayer.append(path, icons, ...rangeOutline(p.id, path.getAttribute('d')), rangeRelief(p, map.seed));
+                overlayLayer.append(path, icons, rangeOutline(p, path.getAttribute('d')));
                 // Kept over the range, even when it is brought to the front
                 mountainsOf.set(path, icons);
             } else provinceLayer.append(path);
@@ -451,7 +527,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             roadLayer(places.roads, places.settlements),
             iconLayer,
             overlayLayer,
-            settlementLayer(places.settlements),
+            settlementLayer(places.settlements, places.roads),
             seaNames(
                 map,
                 foreign.cells.filter((c) => c.sea),
@@ -1060,72 +1136,21 @@ function waveTexture(d) {
     return el('path', { class: 'wave-texture', d, fill: `url(#${CONTENT_ID}-waves)` });
 }
 
-/**
- * A range's edge, shaded towards its inside (political view): strokes of
- * growing width and falling opacity, clipped to the range so only their
- * inner half shows. No blur.
- * @param {number} id
- * @param {string} d The range's outline.
- */
-function rangeOutline(id, d) {
-    const clipId = `${CONTENT_ID}-range-clip-${id}`;
-    const clip = el('clipPath', { id: clipId });
-    clip.append(el('path', { d }));
-    const group = el('g', { class: 'range-outline', 'clip-path': `url(#${clipId})` });
-    for (const [width, opacity] of [
-        [12, 0.07],
-        [6, 0.12],
-        [1.4, 0.8],
-    ])
-        group.append(el('path', { d, 'stroke-width': width, 'stroke-opacity': opacity }));
-    return [clip, group];
-}
-
-/** Hachures: spacing along the ridge, and length as a share of the range's half-width there. */
-const HACHURE_STEP = 2.6;
-const HACHURE_LENGTH = [0.45, 0.85];
+/** How far inside a range's edge its dashed line runs (map units). */
+const RANGE_DASH_INSET = 2.2;
 
 /**
- * A range's relief as on an old atlas (political view): its ridge line,
- * with short strokes (hachures) down both slopes, longer where the range is
- * wider, a little irregular. Seeded: a range always looks the same.
- * @param {import('/engine/mapgen.js').Province} range With its `spine`.
+ * A range's edge (political view): a faint line, and a dashed one just
+ * inside it (the outline moved inwards, as the faction bands are).
+ * @param {import('/engine/mapgen.js').Province} range
+ * @param {string} d Its outline.
  */
-function rangeRelief(range, seed) {
-    const group = el('g', { class: 'range-relief' });
-    const spine = range.spine;
-    if (!spine || spine.length < 2) return group;
-    const rng = createRng(`${seed}:relief:${range.id}`);
-    const f = (n) => n.toFixed(1);
-    // Half-width of the range at a point of its ridge: to its nearest edge
-    const halfWidth = ([x, y]) => Math.min(...range.polygon.map(([px, py]) => Math.hypot(px - x, py - y)));
-    let d = '';
-    let carry = 0;
-    for (let i = 1; i < spine.length; i++) {
-        const [a, b] = [spine[i - 1], spine[i]];
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (!len) continue;
-        const [tx, ty] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-        let s = carry;
-        for (; s < len; s += HACHURE_STEP) {
-            const p = [a[0] + tx * s, a[1] + ty * s];
-            const w = halfWidth(p);
-            for (const side of [1, -1]) {
-                const reach = w * rng.range(...HACHURE_LENGTH);
-                if (reach < 1.2) continue;
-                // Down the slope, a little slanted
-                const tilt = rng.range(-0.25, 0.25);
-                const [nx, ny] = [-ty * side + tx * tilt, tx * side + ty * tilt];
-                const start = w * 0.12;
-                d += `M${f(p[0] + nx * start)},${f(p[1] + ny * start)}L${f(p[0] + nx * reach)},${f(p[1] + ny * reach)}`;
-            }
-        }
-        // (the next stroke falls this far into the next stretch)
-        carry = s - len;
-    }
+function rangeOutline(range, d) {
+    const group = el('g', { class: 'range-outline' });
+    const closed = [...range.polygon, range.polygon[0]];
     group.append(
-        el('path', { class: 'range-hachures', d }),
-        el('path', { class: 'range-ridge', d: `M${spine.map((q) => q.map(f).join(',')).join('L')}` }),
+        el('path', { class: 'range-edge', d }),
+        el('path', { class: 'range-dashes', d: inwardBand(closed, range.polygon, RANGE_DASH_INSET) }),
     );
     return group;
 }
