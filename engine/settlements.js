@@ -64,6 +64,13 @@ const HIGHWAY_TERRAIN = 2;
 const MEANDER = 1.6;
 const MEANDER_WAVE = 6;
 /**
+ * And a broad meander, for their overall course: much longer waves (about
+ * MEANDER_BROAD_WAVE cells), so a highway swings one way, then the other,
+ * over long stretches rather than running straight.
+ */
+const MEANDER_BROAD = 3.5;
+const MEANDER_BROAD_WAVE = 32;
+/**
  * Highways go through the towns near their way: a town at most
  * WAYPOINT_REACH map units (and WAYPOINT_SHARE of the highway's length)
  * from the straight line between two capitals, and adding at most
@@ -642,7 +649,10 @@ function route(grid, a, b, onCell, { national = false, winding = false, loose = 
 function highwayCosts(grid) {
     if (grid.highway) return grid.highway;
     const meander = meanderField(grid);
-    grid.highway = grid.cost.map((c, k) => (c === Infinity ? Infinity : c ** HIGHWAY_TERRAIN * (1 + MEANDER * meander[k])));
+    const broad = meanderField(grid, MEANDER_BROAD_WAVE);
+    grid.highway = grid.cost.map((c, k) =>
+        c === Infinity ? Infinity : c ** HIGHWAY_TERRAIN * (1 + MEANDER * meander[k] + MEANDER_BROAD * broad[k] ** 2),
+    );
     return grid.highway;
 }
 
@@ -650,17 +660,18 @@ function highwayCosts(grid) {
  * A smooth seeded field over the grid, 0 to 1 (value noise: random values
  * every MEANDER_WAVE cells, blended between), computed once per grid.
  */
-function meanderField(grid) {
-    if (grid.meander) return grid.meander;
+function meanderField(grid, wave = MEANDER_WAVE) {
+    grid.meanders ??= new Map();
+    if (grid.meanders.has(wave)) return grid.meanders.get(wave);
     const { nx, ny } = grid;
-    const rng = createRng(`${grid.seed}:meander`);
-    const [lx, ly] = [Math.ceil(nx / MEANDER_WAVE) + 2, Math.ceil(ny / MEANDER_WAVE) + 2];
+    const rng = createRng(`${grid.seed}:meander${wave === MEANDER_WAVE ? '' : `:${wave}`}`);
+    const [lx, ly] = [Math.ceil(nx / wave) + 2, Math.ceil(ny / wave) + 2];
     const knots = Float32Array.from({ length: lx * ly }, () => rng.next());
     const field = new Float32Array(nx * ny);
     const ease = (t) => t * t * (3 - 2 * t);
     for (let y = 0; y < ny; y++)
         for (let x = 0; x < nx; x++) {
-            const [u, v] = [x / MEANDER_WAVE, y / MEANDER_WAVE];
+            const [u, v] = [x / wave, y / wave];
             const [i, j] = [Math.floor(u), Math.floor(v)];
             const [fu, fv] = [ease(u - i), ease(v - j)];
             const k = (ii, jj) => knots[jj * lx + ii];
@@ -668,7 +679,7 @@ function meanderField(grid) {
             const bottom = k(i, j + 1) * (1 - fu) + k(i + 1, j + 1) * fu;
             field[y * nx + x] = top * (1 - fv) + bottom * fv;
         }
-    grid.meander = field;
+    grid.meanders.set(wave, field);
     return field;
 }
 
