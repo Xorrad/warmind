@@ -49,8 +49,13 @@
     stroke-width: 1.5;
 }
 
-.province.impassable:hover {
-    filter: brightness(1.3);
+/* Mountain ranges are not places: no hover, no selection (map.js) */
+.province.terrain-range {
+    cursor: default;
+}
+
+.province.terrain-range:hover {
+    filter: none;
 }
 
 .province.terrain-sea {
@@ -363,11 +368,6 @@
 
 .user-name {
     font-weight: 700;
-}
-
-.user-name::before {
-    content: '⚑ ';
-    color: var(--text-muted);
 }
 
 .logout {
@@ -1664,11 +1664,6 @@ input[type='radio'] {
 .user-name {
     font-family: var(--font-display);
     letter-spacing: 0.05em;
-}
-
-.user-name::before {
-    content: '☭ ';
-    color: var(--stamp-red);
 }
 
 .save-status {
