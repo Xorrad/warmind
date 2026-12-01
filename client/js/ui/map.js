@@ -307,12 +307,8 @@ export function placeLabels(settlements, roads) {
 const SEA = '#b7d2dc';
 /** Mountain ranges: a soft brown, like the relief shading of an atlas. */
 const RANGE = '#d3c3a1';
-/**
- * Mountain ranges in the political view: a see-through grey (.terrain-range
- * fill-opacity), so each part shows the colour of the province beneath it,
- * greyed out.
- */
-const RANGE_GREY = '#bdb8ae';
+/** Mountain ranges in the political view: grey, crossed out in black (see rangeCross). */
+const RANGE_CROSS = { ground: '#a19e98', ink: '#000' };
 /** Colour of foreign land: the plain cream of an atlas's other countries. */
 const FOREIGN_LAND = '#ece2c8';
 /** Id of the group holding the whole map (there is one map per page). */
@@ -432,7 +428,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         // Political view: the flat, muted colours of a printed atlas
         if (mode !== 'terrain' && terrain.passable) return atlasInk(map.factions[province.owner].color);
         // Ranges: hatched in the political view, peaks in the terrain view
-        if (province.terrain === 'range') return mode === 'terrain' ? RANGE : RANGE_GREY;
+        if (province.terrain === 'range') return mode === 'terrain' ? RANGE : `url(#${CONTENT_ID}-range-cross)`;
         return paleInk(terrain.color);
     }
 
@@ -476,7 +472,11 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         for (const p of map.provinces) {
             const terrain = TERRAINS[p.terrain];
             // On the map's edge, the jagged frontier with the foreign lands
-            const shape = withFrontier(p.polygon, foreign.frontier, map);
+            // (ranges: their edge roughened, inwards only; see roughOutline)
+            const shape =
+                p.terrain === 'range'
+                    ? roughOutline(p.polygon, `${map.seed}:rough:${p.id}`)
+                    : withFrontier(p.polygon, foreign.frontier, map);
             outlinesById.set(p.id, shape);
             const path = el('path', {
                 class: `province terrain-${p.terrain}${terrain.passable ? '' : ' impassable'}`,
@@ -491,7 +491,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 const icons = el('g', { class: 'mountains' });
                 ranges.push([p, icons]);
                 // (and a dark outline, shown in the political view)
-                overlayLayer.append(path, icons, rangeOutline(p, path.getAttribute('d')));
+                overlayLayer.append(path, icons, el('path', { class: 'range-edge', d: path.getAttribute('d') }));
                 // Kept over the range, even when it is brought to the front
                 mountainsOf.set(path, icons);
             } else provinceLayer.append(path);
@@ -539,7 +539,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             unitLayer,
             fade.overlay,
         );
-        fade.defs.append(wavePattern());
+        fade.defs.append(wavePattern(), rangeCross());
         // Terrain icons (trees, mountains, hills, grass), fading out towards
         // the edges, clear of roads and settlements: only seen in the
         // terrain view, so drawn the first time it shows (they take time)
@@ -1136,23 +1136,68 @@ function waveTexture(d) {
     return el('path', { class: 'wave-texture', d, fill: `url(#${CONTENT_ID}-waves)` });
 }
 
-/** How far inside a range's edge its dashed line runs (map units). */
-const RANGE_DASH_INSET = 2.2;
+/**
+ * Mountain ranges in the political view: grey, crossed out by black lines
+ * both ways (in map units, so it runs on evenly).
+ */
+function rangeCross() {
+    const pattern = el('pattern', { id: `${CONTENT_ID}-range-cross`, width: 5, height: 5, patternUnits: 'userSpaceOnUse' });
+    pattern.append(
+        el('rect', { width: 5, height: 5, fill: RANGE_CROSS.ground }),
+        el('path', { class: 'range-cross', d: 'M0,0L5,5M5,0L0,5', stroke: RANGE_CROSS.ink }),
+    );
+    return pattern;
+}
+
+/** A range's rough edge: a point every ROUGH_STEP units, pushed inwards by up to ROUGH_DEPTH. */
+const ROUGH_STEP = 2;
+const ROUGH_DEPTH = 2.6;
 
 /**
- * A range's edge (political view): a faint line, and a dashed one just
- * inside it (the outline moved inwards, as the faction bands are).
- * @param {import('/engine/mapgen.js').Province} range
- * @param {string} d Its outline.
+ * A polygon's outline made rough and jittery: resampled every ROUGH_STEP
+ * units, each point pushed inwards (never outwards: the shape does not
+ * spread onto what is around it) by a random amount, at most ROUGH_DEPTH
+ * and at most a third of the shape's width there. Seeded.
+ * @param {[number, number][]} polygon
+ * @param {string} seed
+ * @returns {[number, number][]}
  */
-function rangeOutline(range, d) {
-    const group = el('g', { class: 'range-outline' });
-    const closed = [...range.polygon, range.polygon[0]];
-    group.append(
-        el('path', { class: 'range-edge', d }),
-        el('path', { class: 'range-dashes', d: inwardBand(closed, range.polygon, RANGE_DASH_INSET) }),
-    );
-    return group;
+export function roughOutline(polygon, seed) {
+    const rng = createRng(seed);
+    const pts = [];
+    for (let i = 0; i < polygon.length; i++) {
+        const [a, b] = [polygon[i], polygon[(i + 1) % polygon.length]];
+        const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / ROUGH_STEP));
+        for (let k = 0; k < n; k++) pts.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+    }
+    const n = pts.length;
+    if (n < 6) return polygon;
+    // Normals (to the left of the way round), and which side is inside
+    const normal = (i) => {
+        const [a, b] = [pts[(i - 1 + n) % n], pts[(i + 1) % n]];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+    };
+    const probes = [0, 0.25, 0.5, 0.75].map((t) => Math.floor(t * n));
+    const leftInside =
+        probes.filter((i) => inPolygon([pts[i][0] + normal(i)[0] * 0.6, pts[i][1] + normal(i)[1] * 0.6], polygon)).length >= 2;
+    const inward = leftInside ? 1 : -1;
+    // The shape's width at a point: to the nearest point of the outline
+    // that is not close along it (the other side)
+    const apart = Math.ceil(12 / ROUGH_STEP);
+    const width = (i) => {
+        let best = Infinity;
+        for (let j = 0; j < n; j++) {
+            const along = Math.min(Math.abs(i - j), n - Math.abs(i - j));
+            if (along > apart) best = Math.min(best, Math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]));
+        }
+        return best;
+    };
+    return pts.map(([x, y], i) => {
+        const depth = Math.min(ROUGH_DEPTH, width(i) / 3) * rng.next();
+        const [nx, ny] = normal(i);
+        return [Math.round((x + nx * inward * depth) * 10) / 10, Math.round((y + ny * inward * depth) * 10) / 10];
+    });
 }
 
 /**
