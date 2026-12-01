@@ -495,6 +495,8 @@ function costGrid(map) {
         if (p.terrain === 'range') continue;
         fill(p.polygon, p.terrain === 'sea' ? Infinity : (COST[p.terrain] ?? 1.5), p.id);
     }
+    // Lakes: impassable (water), like the sea
+    for (const lake of riversOf(map).lakes) eachCellInside(lake.points, (k) => (cost[k] = Infinity));
     // Ranges: impassable wherever they lie (they are drawn over borders),
     // and one cell around them, to keep a little away
     // (loose: for a place no road reaches otherwise, the margin may be

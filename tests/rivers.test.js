@@ -118,3 +118,26 @@ describe('bridges and the cost of crossing', () => {
         expect(attackCostFor(withUnit, enemy, [9999], b)).toBe(attackCost(1) * ACTION_COSTS.riverCrossing);
     });
 });
+
+describe('where rivers end', () => {
+    for (const seed of ['warmind', 'abc123', 'zz9']) {
+        it(`at the sea, in another river, or in a lake; never off the map (${seed})`, () => {
+            const m = generateMap({ seed, version: MAP_VERSION });
+            const { rivers, lakes } = riversOf(m);
+            const { cells, ring } = foreignRing(m);
+            const seaPoints = new Set([
+                ...m.provinces.filter((p) => p.terrain === 'sea').flatMap((p) => p.polygon.map(key)),
+                ...cells.filter((c) => c.sea).flatMap((c) => c.polygon.map(key)),
+            ]);
+            for (const river of rivers) {
+                const end = river.points.at(-1);
+                const [x, y] = end;
+                expect(Math.min(x + ring, y + ring, m.width + ring - x, m.height + ring - y)).toBeGreaterThan(10);
+                const atSea = seaPoints.has(key(end));
+                const joins = rivers.some((r) => r !== river && r.points.some((q) => key(q) === key(end)));
+                const lake = lakes.some((l) => Math.hypot(l.at[0] - x, l.at[1] - y) < 0.01);
+                expect(atSea || joins || lake).toBe(true);
+            }
+        });
+    }
+});

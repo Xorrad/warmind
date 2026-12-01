@@ -2987,7 +2987,6 @@ input[type='radio'] {
 .sea-name {
     font-family: var(--font-display);
     font-style: italic;
-    font-size: 11px;
     letter-spacing: 0.5em;
     text-anchor: middle;
     fill: #4b7584;
@@ -3023,9 +3022,15 @@ input[type='radio'] {
     stroke-width: 2.4;
 }
 
+/* Lakes: small impassable areas of their own, with a shore; they take the
+   pointer, so nothing under them is hovered (map.js: no tooltip, no
+   selection) */
 .lake {
-    stroke: #4f8fab;
-    stroke-width: 0.8;
+    stroke: #46636f;
+    stroke-width: 0.9;
+    stroke-linejoin: round;
+    pointer-events: auto;
+    cursor: default;
 }
 
 /* Mountain ranges in the political view: no peaks (those are the terrain

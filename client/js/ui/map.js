@@ -227,7 +227,7 @@ export function splitAbroad(points, isAbroad) {
  * names: shown from a zoom level up (classes set by map-frame.js). Capitals
  * are marked and named by the map view (markerLayer).
  */
-function settlementLayer(settlements, roads = []) {
+function settlementLayer(settlements, roads = [], blocked = []) {
     const layer = el('g', { class: 'settlements' });
     const names = el('g', { class: 'place-names' });
     for (const {
@@ -241,7 +241,7 @@ function settlementLayer(settlements, roads = []) {
         if (kind === 'town') layer.append(el('circle', { class: cls, cx: x, cy: y, r: 3.1 }));
         else layer.append(el('circle', { class: cls, cx: x, cy: y, r: 1.5 }));
     }
-    for (const { kind, name, spot, foreign } of placeLabels(settlements, roads)) {
+    for (const { kind, name, spot, foreign } of placeLabels(settlements, roads, blocked)) {
         const label = el('text', {
             class: `place-name ${kind}-name${foreign ? ' abroad' : ''}`,
             x: spot.x.toFixed(1),
@@ -268,7 +268,15 @@ const LABEL = { town: { size: 7, letter: 4.9, sign: 3.1 }, village: { size: 5.5,
  * are named elsewhere (markerLayer).
  * @returns {{ at: [number, number], kind: string, name: string, spot: { x: number, y: number, anchor: string } }[]}
  */
-export function placeLabels(settlements, roads) {
+export function placeLabels(settlements, roads, blocked = []) {
+    // (areas a name must not lie on: ranges, lakes, as polygons)
+    const areas = blocked.map((poly) => {
+        const xs = poly.map((q) => q[0]);
+        const ys = poly.map((q) => q[1]);
+        return { poly, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+    });
+    const onBlocked = ([x, y]) =>
+        areas.some(({ poly, box }) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3] && inPolygon([x, y], poly));
     // Obstacles filed by square: road points (dense: every few units) and signs
     const SQUARE = 8;
     const filed = new Map();
@@ -289,6 +297,9 @@ export function placeLabels(settlements, roads) {
                     if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && !(what === 'sign' && x === self[0] && y === self[1]))
                         n += what === 'road' ? 1 : 4;
         for (const [a0, b0, a1, b1] of placed) if (a0 < x1 && a1 > x0 && b0 < y1 && b1 > y0) n += 8;
+        // On a range or a lake: a sample of the box's points
+        for (const u of [0, 0.25, 0.5, 0.75, 1])
+            for (const v of [0, 0.5, 1]) if (onBlocked([x0 + (x1 - x0) * u, y0 + (y1 - y0) * v])) n += 20;
         return n;
     };
     const out = [];
@@ -527,6 +538,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 markerLayer.append(label);
             }
         }
+        overlayLayer.append(...lakeShapes(riversOf(map).lakes, places.isAbroad));
         targetLayer = el('g', { class: 'targets' });
         effectLayer = el('g', { class: 'effects' });
         unitLayer = el('g', { class: 'units' });
@@ -547,7 +559,10 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             roadLayer(places.roads, places.settlements, places.isAbroad),
             iconLayer,
             overlayLayer,
-            settlementLayer(places.settlements, places.roads),
+            settlementLayer(places.settlements, places.roads, [
+                ...map.provinces.filter((q) => q.terrain === 'range').map((q) => q.polygon),
+                ...riversOf(map).lakes.map((l) => l.points),
+            ]),
             seaNames(
                 map,
                 foreign.cells.filter((c) => c.sea),
@@ -873,7 +888,7 @@ function terrainIcon() {
 }
 
 /** Rivers (wider downstream, in three stretches) and lakes, in the sea's blue. */
-function waterLayer({ rivers, lakes }, isAbroad = () => false) {
+function waterLayer({ rivers }, isAbroad = () => false) {
     const layer = el('g', { class: 'water' });
     const f = (n) => n.toFixed(1);
     for (const { points } of rivers) {
@@ -890,17 +905,23 @@ function waterLayer({ rivers, lakes }, isAbroad = () => false) {
                 );
         }
     }
-    for (const { points } of lakes) {
-        const abroad = isAbroad(points[0]);
-        layer.append(
-            el('path', {
-                class: `lake${abroad ? ' abroad' : ''}`,
-                d: `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}Z`,
-                fill: SEA,
-            }),
-        );
-    }
     return layer;
+}
+
+/**
+ * Lakes: small impassable areas of their own, like the ranges (drawn over
+ * the borders, with a shore). They take the pointer (nothing under them
+ * is hovered) but are no place: no tooltip, no selection.
+ */
+function lakeShapes(lakes, isAbroad = () => false) {
+    const f = (n) => n.toFixed(1);
+    return lakes.map(({ points }) =>
+        el('path', {
+            class: `lake${isAbroad(points[0]) ? ' abroad' : ''}`,
+            d: `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}Z`,
+            fill: SEA,
+        }),
+    );
 }
 
 /** Atlas colours: the faded ink, muted further and lightened with the paper. */
@@ -1025,7 +1046,11 @@ function inPolygon([x, y], poly) {
     return isIn;
 }
 
-/** Names of the larger seas, in spaced italic capitals. */
+/**
+ * Names of the larger seas, in spaced italic capitals, written on water
+ * only (never over land), at the largest size that fits, on one line or a
+ * line per word, at the clearest spot of the sea within the map.
+ */
 function seaNames(map, foreignSeas = []) {
     const layer = el('g', { class: 'sea-names' });
     const seas = map.provinces.filter((p) => p.terrain === 'sea');
@@ -1055,17 +1080,124 @@ function seaNames(map, foreignSeas = []) {
             else if (root(at.get(k)) !== root(w.key)) parent.set(root(at.get(k)), root(w.key));
         }
     const bodies = new Map();
-    for (const p of seas) bodies.set(root(`s${p.id}`), [...(bodies.get(root(`s${p.id}`)) ?? []), p]);
+    for (const w of water) bodies.set(root(w.key), [...(bodies.get(root(w.key)) ?? []), w]);
+
+    // All water on a fine grid over the map, with each cell's distance to
+    // land (a label must lie on water only; the clearest spots come first)
+    const CELL = 4;
+    const [nx, ny] = [Math.ceil(map.width / CELL), Math.ceil(map.height / CELL)];
+    const wet = new Uint8Array(nx * ny);
+    for (const w of water)
+        fillCells(w.polygon, CELL, nx, ny, (k) => {
+            wet[k] = 1;
+        });
+    const clear = new Float32Array(nx * ny).fill(Infinity);
+    const queue = [];
+    for (let k = 0; k < nx * ny; k++)
+        if (!wet[k]) {
+            clear[k] = 0;
+            queue.push(k);
+        }
+    for (let q = 0; q < queue.length; q++) {
+        const k = queue[q];
+        const [x, y] = [k % nx, Math.floor(k / nx)];
+        for (const [dx, dy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+        ]) {
+            const [x2, y2] = [x + dx, y + dy];
+            if (x2 < 0 || y2 < 0 || x2 >= nx || y2 >= ny) continue;
+            const n = y2 * nx + x2;
+            if (clear[n] > clear[k] + 1) {
+                clear[n] = clear[k] + 1;
+                queue.push(n);
+            }
+        }
+    }
+    const isWet = (x, y) => {
+        const [i, j] = [Math.floor(x / CELL), Math.floor(y / CELL)];
+        return i >= 0 && j >= 0 && i < nx && j < ny && wet[j * nx + i] === 1;
+    };
+    /** Whether a box (centred on x, y) lies on water only: sampled every 3 units. */
+    const onWater = (x, y, w, h) => {
+        for (let u = -w / 2; u <= w / 2 + 0.01; u += Math.min(3, w / 2))
+            for (let v = -h / 2; v <= h / 2 + 0.01; v += Math.min(3, h / 2)) if (!isWet(x + u, y + v)) return false;
+        return true;
+    };
+
     for (const body of bodies.values()) {
-        const areas = body.map((p) => areaOf(p.polygon));
-        const total = areas.reduce((a, b) => a + b, 0);
-        if (total < 9000) continue;
-        const largest = body[areas.indexOf(Math.max(...areas))];
-        const label = el('text', { class: 'sea-name', x: largest.center[0], y: largest.center[1] });
-        label.textContent = largest.name.toUpperCase();
+        const own = body.filter((w) => w.key.startsWith('s')).map((w) => seas.find((p) => `s${p.id}` === w.key));
+        if (!own.length) continue;
+        const areas = own.map((p) => areaOf(p.polygon));
+        if (areas.reduce((a, b) => a + b, 0) < 9000) continue;
+        const name = own[areas.indexOf(Math.max(...areas))].name.toUpperCase();
+        // Spots on the country's part of this body of water, the clearest first
+        const spots = [];
+        for (let k = 0; k < nx * ny; k += 1) {
+            if (!wet[k] || clear[k] < 3) continue;
+            const [x, y] = [((k % nx) + 0.5) * CELL, (Math.floor(k / nx) + 0.5) * CELL];
+            if ((Math.floor(k / nx) % 3) + (k % 3) !== 0) continue; // (every third cell each way)
+            // (on the country's own sea: near the country, not off in the margin)
+            if (own.some((p) => inPolygon([x, y], p.polygon))) spots.push({ x, y, clear: clear[k] });
+        }
+        spots.sort((a, b) => b.clear - a.clear);
+        // The largest that fits: on one line, or a line per word
+        const words = name.split(' ');
+        const layouts = words.length > 1 ? [[name], words] : [[name]];
+        let found = null;
+        for (let size = SEA_NAME.max; size >= SEA_NAME.min && !found; size -= 1)
+            for (const lines of layouts) {
+                const w = Math.max(...lines.map((l) => l.length)) * size * SEA_NAME.letter;
+                const h = lines.length * size * SEA_NAME.line;
+                const spot = spots.find((sp) => sp.clear * CELL * 2 >= Math.min(w, h) && onWater(sp.x, sp.y, w + 4, h + 4));
+                if (spot) {
+                    found = { spot, size, lines };
+                    break;
+                }
+            }
+        if (!found) continue;
+        const { spot, size, lines } = found;
+        const label = el('text', { class: 'sea-name', x: spot.x.toFixed(1), y: spot.y.toFixed(1), 'font-size': size });
+        lines.forEach((line, i) => {
+            const t = el('tspan', {
+                x: spot.x.toFixed(1),
+                dy: i ? (size * SEA_NAME.line).toFixed(1) : (((1 - lines.length) / 2) * size * SEA_NAME.line + size * 0.35).toFixed(1),
+            });
+            t.textContent = line;
+            label.append(t);
+        });
         layer.append(label);
     }
     return layer;
+}
+
+/** Sea names: font sizes tried (map units), and the width of a letter and the height of a line, per unit of size. */
+const SEA_NAME = { max: 16, min: 7, letter: 1.15, line: 1.35 };
+
+/**
+ * Call `visit` with every cell (of a `cell`-unit grid from 0, 0, nx × ny)
+ * whose centre is inside a polygon (row by row).
+ */
+function fillCells(poly, cell, nx, ny, visit) {
+    let [top, bottom] = [Infinity, -Infinity];
+    for (const q of poly) [top, bottom] = [Math.min(top, q[1]), Math.max(bottom, q[1])];
+    for (let gy = Math.max(0, Math.floor(top / cell)); gy <= Math.min(ny - 1, Math.floor(bottom / cell)); gy++) {
+        const y = (gy + 0.5) * cell;
+        const crossings = [];
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+            const [xi, yi] = poly[i];
+            const [xj, yj] = poly[j];
+            if (yi > y !== yj > y) crossings.push(((xj - xi) * (y - yi)) / (yj - yi) + xi);
+        }
+        crossings.sort((m, n) => m - n);
+        for (let k = 0; k + 1 < crossings.length; k += 2) {
+            const from = Math.max(0, Math.ceil(crossings[k] / cell - 0.5));
+            const to = Math.min(nx - 1, Math.ceil(crossings[k + 1] / cell - 0.5) - 1);
+            for (let gx = from; gx <= to; gx++) visit(gy * nx + gx);
+        }
+    }
 }
 
 /** Share of paper blended into the provinces' colours, so borders read on them. */
