@@ -1116,14 +1116,20 @@ function seaNames(map, foreignSeas = []) {
             }
         }
     }
+    // (the map's edge counts as a shore: the middle of the water in view)
+    for (let k = 0; k < nx * ny; k++) {
+        const [x, y] = [k % nx, Math.floor(k / nx)];
+        clear[k] = Math.min(clear[k], x + 1, y + 1, nx - x, ny - y);
+    }
     const isWet = (x, y) => {
         const [i, j] = [Math.floor(x / CELL), Math.floor(y / CELL)];
         return i >= 0 && j >= 0 && i < nx && j < ny && wet[j * nx + i] === 1;
     };
-    /** Whether a box (centred on x, y) lies on water only: sampled every 3 units. */
-    const onWater = (x, y, w, h) => {
+    /** Whether a box (centred on x, y, turned by `angle`) lies on water only: sampled every 3 units. */
+    const onWater = (x, y, w, h, angle = 0) => {
+        const [c, s] = [Math.cos(angle), Math.sin(angle)];
         for (let u = -w / 2; u <= w / 2 + 0.01; u += Math.min(3, w / 2))
-            for (let v = -h / 2; v <= h / 2 + 0.01; v += Math.min(3, h / 2)) if (!isWet(x + u, y + v)) return false;
+            for (let v = -h / 2; v <= h / 2 + 0.01; v += Math.min(3, h / 2)) if (!isWet(x + u * c - v * s, y + u * s + v * c)) return false;
         return true;
     };
 
@@ -1133,36 +1139,51 @@ function seaNames(map, foreignSeas = []) {
         const areas = own.map((p) => areaOf(p.polygon));
         if (areas.reduce((a, b) => a + b, 0) < 9000) continue;
         const name = own[areas.indexOf(Math.max(...areas))].name.toUpperCase();
-        // Spots on the country's part of this body of water, the clearest first
+        // Spots on this body of water, the clearest (the most central) first
         const spots = [];
         for (let k = 0; k < nx * ny; k += 1) {
             if (!wet[k] || clear[k] < 3) continue;
             const [x, y] = [((k % nx) + 0.5) * CELL, (Math.floor(k / nx) + 0.5) * CELL];
             if ((Math.floor(k / nx) % 3) + (k % 3) !== 0) continue; // (every third cell each way)
-            // (on the country's own sea: near the country, not off in the margin)
-            if (own.some((p) => inPolygon([x, y], p.polygon))) spots.push({ x, y, clear: clear[k] });
+            // (in the middle of this body of water, away from the map's
+            // edges, where the sheet fades)
+            if (x < SEA_NAME.margin || y < SEA_NAME.margin || x > map.width - SEA_NAME.margin || y > map.height - SEA_NAME.margin) continue;
+            if (body.some((w) => inPolygon([x, y], w.polygon))) spots.push({ x, y, clear: clear[k] });
         }
         spots.sort((a, b) => b.clear - a.clear);
-        // The largest that fits: on one line, or a line per word
+        // The largest that fits: on one line or a line per word, level or
+        // turned (as little as will do: along a long gulf, say)
         const words = name.split(' ');
         const layouts = words.length > 1 ? [[name], words] : [[name]];
+        const near = spots.slice(0, 80);
         let found = null;
         for (let size = SEA_NAME.max; size >= SEA_NAME.min && !found; size -= 1)
-            for (const lines of layouts) {
-                const w = Math.max(...lines.map((l) => l.length)) * size * SEA_NAME.letter;
-                const h = lines.length * size * SEA_NAME.line;
-                const spot = spots.find((sp) => sp.clear * CELL * 2 >= Math.min(w, h) && onWater(sp.x, sp.y, w + 4, h + 4));
-                if (spot) {
-                    found = { spot, size, lines };
-                    break;
+            for (const angle of SEA_NAME.angles) {
+                for (const lines of layouts) {
+                    // (width: the letters with their spacing, but none after the last)
+                    const w = (Math.max(...lines.map((l) => l.length)) * SEA_NAME.letter - SEA_NAME.spacing) * size;
+                    const h = lines.length * size * SEA_NAME.line;
+                    const spot = near.find((sp) => sp.clear * CELL * 2 >= Math.min(w, h) && onWater(sp.x, sp.y, w + 4, h + 4, angle));
+                    if (spot) {
+                        found = { spot, size, lines, angle };
+                        break;
+                    }
                 }
+                if (found) break;
             }
         if (!found) continue;
-        const { spot, size, lines } = found;
-        const label = el('text', { class: 'sea-name', x: spot.x.toFixed(1), y: spot.y.toFixed(1), 'font-size': size });
+        const { spot, size, lines, angle } = found;
+        // Centred on the spot: the letter spacing also follows the last
+        // letter, so the text is moved right by half of it; the lines are
+        // centred around the spot (0.35 size: from the middle of capitals
+        // to the baseline)
+        const [x, y] = [spot.x.toFixed(1), spot.y.toFixed(1)];
+        const shift = ((SEA_NAME.spacing / 2) * size).toFixed(1);
+        const label = el('text', { class: 'sea-name', x, y, 'font-size': size });
+        if (angle) label.setAttribute('transform', `rotate(${((angle * 180) / Math.PI).toFixed(1)} ${x} ${y})`);
         lines.forEach((line, i) => {
             const t = el('tspan', {
-                x: spot.x.toFixed(1),
+                x: (spot.x + Number(shift)).toFixed(1),
                 dy: i ? (size * SEA_NAME.line).toFixed(1) : (((1 - lines.length) / 2) * size * SEA_NAME.line + size * 0.35).toFixed(1),
             });
             t.textContent = line;
@@ -1173,8 +1194,21 @@ function seaNames(map, foreignSeas = []) {
     return layer;
 }
 
-/** Sea names: font sizes tried (map units), and the width of a letter and the height of a line, per unit of size. */
-const SEA_NAME = { max: 16, min: 7, letter: 1.15, line: 1.35 };
+/**
+ * Sea names: font sizes tried (map units), and how far from the map's
+ * edges they stay; per unit of size, the width of
+ * a letter with its spacing, the spacing alone (.sea-name letter-spacing)
+ * and the height of a line; angles tried, level first.
+ */
+const SEA_NAME = {
+    max: 16,
+    min: 7,
+    margin: 60,
+    letter: 1.15,
+    spacing: 0.5,
+    line: 1.35,
+    angles: [0, 15, -15, 30, -30, 45, -45, 60, -60, 90].map((d) => (d * Math.PI) / 180),
+};
 
 /**
  * Call `visit` with every cell (of a `cell`-unit grid from 0, 0, nx × ny)
