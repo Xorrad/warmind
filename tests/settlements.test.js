@@ -120,3 +120,35 @@ describe('town and village names', () => {
         expect(crossing / labels.length).toBeLessThan(0.1);
     });
 });
+
+describe('mountain ranges as drawn', () => {
+    it('have a rough edge that never goes outside the range', async () => {
+        const { roughOutline } = await import('../client/js/ui/map.js');
+        const map = generateMap({ seed: 'warmind', version: MAP_VERSION });
+        const inside = ([x, y], poly) => {
+            let isIn = false;
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                const [xi, yi] = poly[i];
+                const [xj, yj] = poly[j];
+                if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) isIn = !isIn;
+            }
+            return isIn;
+        };
+        const toEdge = ([x, y], poly) =>
+            Math.min(
+                ...poly.map((a, i) => {
+                    const b = poly[(i + 1) % poly.length];
+                    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+                    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+                    return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy);
+                }),
+            );
+        for (const range of map.provinces.filter((p) => p.terrain === 'range')) {
+            const rough = roughOutline(range.polygon, `test:${range.id}`);
+            expect(rough.length).toBeGreaterThan(range.polygon.length);
+            for (const pt of rough) expect(inside(pt, range.polygon) || toEdge(pt, range.polygon) < 0.1).toBe(true);
+            // and it is rough: many points moved in
+            expect(rough.filter((pt) => toEdge(pt, range.polygon) > 0.5).length).toBeGreaterThan(rough.length / 3);
+        }
+    });
+});

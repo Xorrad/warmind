@@ -3016,35 +3016,23 @@ input[type='radio'] {
 }
 
 /* Mountain ranges in the political view: no peaks (those are the terrain
-   view's), a see-through grey over the provinces beneath (each part the
-   colour of its province, greyed out), and a dashed line inside the edge */
+   view's), grey crossed out in black, with a rough black edge */
 .map:not(.terrain-mode) .mountains {
     display: none;
 }
 
-.map:not(.terrain-mode) .province.terrain-range {
-    fill-opacity: 0.62;
+.range-cross {
+    stroke-width: 0.55;
 }
 
-.range-outline {
+.range-edge {
     fill: none;
+    stroke: #000;
+    stroke-width: 1;
     stroke-linejoin: round;
     pointer-events: none;
 }
 
-.range-edge {
-    stroke: #5d5850;
-    stroke-width: 0.8;
-    stroke-opacity: 0.5;
-}
-
-.range-dashes {
-    stroke: #4b4741;
-    stroke-width: 0.9;
-    stroke-dasharray: 3.5 2.5;
-    stroke-opacity: 0.85;
-}
-
-.map.terrain-mode .range-outline {
+.map.terrain-mode .range-edge {
     display: none;
 }
