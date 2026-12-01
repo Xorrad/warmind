@@ -48,11 +48,14 @@ const ABROAD = 20;
 const FOREIGN_RIVERS = 3;
 /** Rivers stop this far from the edge of the drawn map (and end in a lake there). */
 const EDGE_STOP = 45;
-/** Lake sizes: the share of lakes of each, and their radius range (map units). */
+/**
+ * Lakes lie along their river's valley (see lakeAlong): sizes, with the
+ * share of lakes of each, their length and largest width (map units).
+ */
 const LAKE_SIZES = [
-    { share: 0.45, radius: [5, 9] },
-    { share: 0.35, radius: [9, 16] },
-    { share: 0.2, radius: [16, 28] },
+    { share: 0.45, length: [14, 26], width: [5, 8] },
+    { share: 0.35, length: [26, 46], width: [7, 12] },
+    { share: 0.2, length: [46, 80], width: [10, 18] },
 ];
 /** A lake keeps this far from the middle of every province (units, capitals stand there). */
 const LAKE_CLEARANCE = 10;
@@ -210,13 +213,21 @@ function generateRivers(map) {
     };
     /** How large a lake at a point may be: clear of every province's middle. */
     const centres = map.provinces.filter((p) => p.terrain !== 'sea' && p.terrain !== 'range').map((p) => p.center);
-    const roomAt = ([x, y]) => Math.min(...centres.map(([cx, cy]) => Math.hypot(cx - x, cy - y))) / Math.SQRT2 - LAKE_CLEARANCE;
+    const roomAt = ([x, y]) => Math.min(...centres.map(([cx, cy]) => Math.hypot(cx - x, cy - y))) - LAKE_CLEARANCE;
     /** Every river leads to the sea, into another river, or else into a lake at its end. */
     const endInLake = (path) => {
         const end = path.at(-1);
         if (path.length > 1 && onRiver.has(end.key)) return;
         if (isSea(end)) return;
-        lakes.push({ at: end.at, points: lakeOutline(end.at, rng, roomAt(end.at)) });
+        // (along the river's last stretch, upstream from its end)
+        lakes.push({
+            at: end.at,
+            points: lakeAlong(
+                [...path].reverse().map((pt) => pt.at),
+                rng,
+                roomAt,
+            ),
+        });
     };
 
     // Sources: points far enough from the sea, by hills, mountains or a
@@ -279,7 +290,15 @@ function generateRivers(map) {
         // Some rise from a lake
         const lake = rng.next() < LAKE_SOURCES;
         rivers.push({ points: path.map((pt) => pt.at), lake });
-        if (lake) lakes.push({ at: source.at, points: lakeOutline(source.at, rng, roomAt(source.at)) });
+        if (lake)
+            lakes.push({
+                at: source.at,
+                points: lakeAlong(
+                    path.map((pt) => pt.at),
+                    rng,
+                    roomAt,
+                ),
+            });
     }
 
     // A few rising abroad, near the country, and flowing into it
@@ -342,35 +361,88 @@ function generateRivers(map) {
         record(path);
         const lake = rng.next() < LAKE_SOURCES;
         rivers.push({ points: path.map((pt) => pt.at), lake });
-        if (lake) lakes.push({ at: source.at, points: lakeOutline(source.at, rng, roomAt(source.at)) });
+        if (lake)
+            lakes.push({
+                at: source.at,
+                points: lakeAlong(
+                    path.map((pt) => pt.at),
+                    rng,
+                    roomAt,
+                ),
+            });
         made++;
     }
     return { rivers, lakes, borders };
 }
 
 /**
- * An irregular lake around a point: mostly small, some larger (LAKE_SIZES),
- * at most `room` across in radius; drawn out in a random direction, with
- * bays and headlands (a few waves of random size around it) and a little
- * roughness. Star-shaped around the point, so it never crosses itself.
+ * A lake along a river's valley, like a glacial lake: it follows the
+ * river from `line[0]` (the river's end, or its source) for the lake's
+ * length (LAKE_SIZES), smoothed; narrow at both ends, its width varying
+ * along each shore separately (bays and headlands: two waves of random
+ * length), with a fine roughness. It stops short of, and narrows to keep
+ * clear of, any province's middle (`room`: the width allowed at a point).
+ * @param {[number, number][]} line
+ * @param {(pt: [number, number]) => number} room
  */
-function lakeOutline([x, y], rng, room = Infinity) {
+function lakeAlong(line, rng, room = () => Infinity) {
     let pick = rng.next();
     const size = LAKE_SIZES.find((sz) => (pick -= sz.share) < 0) ?? LAKE_SIZES[0];
-    const r = Math.max(3, Math.min(room, rng.range(...size.radius)));
-    const stretch = rng.range(1, 1.9);
-    const turn = rng.range(0, Math.PI);
-    const waves = [2, 3, 4, 5, 7].map((k) => ({ k, size: rng.range(0, 0.32 / Math.sqrt(k - 1)), phase: rng.range(0, Math.PI * 2) }));
-    const n = 32;
-    return Array.from({ length: n }, (_, i) => {
-        const a = (i / n) * Math.PI * 2;
-        const wobble = waves.reduce((sum, w) => sum + w.size * Math.sin(w.k * a + w.phase), 0);
-        const rr = r * Math.max(0.4, 1 + wobble + rng.range(-0.05, 0.05));
-        // (drawn out along `turn`, then turned)
-        const [u, v] = [Math.cos(a) * rr * Math.sqrt(stretch), (Math.sin(a) * rr) / Math.sqrt(stretch)];
-        const [px, py] = [u * Math.cos(turn) - v * Math.sin(turn), u * Math.sin(turn) + v * Math.cos(turn)];
-        return [Math.round((x + px) * 10) / 10, Math.round((y + py) * 10) / 10];
+    const [length, width] = [rng.range(...size.length), rng.range(...size.width)];
+    // The valley: the river's first `length` units, smoothed, every 1.5 units
+    const valley = [line[0]];
+    let run = 0;
+    for (let i = 1; i < line.length && run < length; i++) {
+        run += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]);
+        valley.push(line[i]);
+    }
+    let smooth = valley;
+    for (let k = 0; k < 3; k++) {
+        const out = [smooth[0]];
+        for (let i = 0; i < smooth.length - 1; i++) {
+            const [a, b] = [smooth[i], smooth[i + 1]];
+            out.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]);
+        }
+        out.push(smooth.at(-1));
+        smooth = out;
+    }
+    const spine = [smooth[0]];
+    for (const q of smooth.slice(1)) if (Math.hypot(q[0] - spine.at(-1)[0], q[1] - spine.at(-1)[1]) >= 1.5) spine.push(q);
+    // Not too short: a river that is, gets a round little lake
+    if (spine.length < 4) {
+        const [x, y] = line[0];
+        const r = Math.max(2.5, Math.min(width / 2, room(line[0])));
+        return Array.from({ length: 16 }, (_, i) => {
+            const a = (i / 16) * Math.PI * 2;
+            const rr = r * rng.range(0.8, 1.15);
+            return [Math.round((x + Math.cos(a) * rr) * 10) / 10, Math.round((y + Math.sin(a) * rr) * 10) / 10];
+        });
+    }
+    const shore = () => [
+        { length: rng.range(8, 16), phase: rng.range(0, Math.PI * 2), size: rng.range(0.15, 0.4) },
+        { length: rng.range(3, 6), phase: rng.range(0, Math.PI * 2), size: rng.range(0.05, 0.18) },
+    ];
+    const sides = [shore(), shore()];
+    let total = 0;
+    const along = spine.map((q, i) => (total += i ? Math.hypot(q[0] - spine[i - 1][0], q[1] - spine[i - 1][1]) : 0));
+    const left = [];
+    const right = [];
+    spine.forEach(([x, y], i) => {
+        const [a, b] = [spine[Math.max(0, i - 1)], spine[Math.min(spine.length - 1, i + 1)]];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const [nx, ny] = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+        const t = along[i] / total;
+        // Narrow at both ends (a little blunter at the river's end)
+        const taper = Math.max(0.12, Math.sin(Math.PI * (0.08 + 0.84 * t)) ** 0.7);
+        const allowed = Math.max(1, room([x, y]));
+        sides.forEach((waves, side) => {
+            const wave = waves.reduce((sum, w) => sum + w.size * Math.sin((2 * Math.PI * along[i]) / w.length + w.phase), 0);
+            const half = Math.min(allowed, (width / 2) * taper * Math.max(0.25, 1 + wave + rng.range(-0.06, 0.06)));
+            const pt = [x + nx * half * (side ? -1 : 1), y + ny * half * (side ? -1 : 1)];
+            (side ? right : left).push([Math.round(pt[0] * 10) / 10, Math.round(pt[1] * 10) / 10]);
+        });
     });
+    return [...left, ...right.reverse()];
 }
 
 function boxOf(poly) {
