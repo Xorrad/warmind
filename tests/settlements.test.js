@@ -152,3 +152,15 @@ describe('mountain ranges as drawn', () => {
         }
     });
 });
+
+describe('places and roads', () => {
+    for (const seed of ['warmind', 'k3j9x', 'zz9']) {
+        it(`puts every town and village on a road (${seed})`, () => {
+            const map = generateMap({ seed, version: MAP_VERSION });
+            const { settlements, roads } = settlementsOf(map);
+            const points = roads.flatMap((r) => r.points);
+            const off = settlements.filter((s) => !points.some((q) => Math.hypot(q[0] - s.at[0], q[1] - s.at[1]) < 3));
+            expect(off.map((s) => s.name)).toEqual([]);
+        });
+    }
+});

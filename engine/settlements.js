@@ -75,6 +75,11 @@ const WAYPOINT_DETOUR = 0.3;
 /** Towns this close to a highway (map units) are linked to it if the way by road is long. */
 const HIGHWAY_SPUR = 110;
 const HIGHWAY_SPUR_DETOUR = 1.7;
+/** A place this close to a road (map units) is on it; one that is not gets a road, with this detour allowed. */
+const VISITED = 3;
+const LONELY_DETOUR = 4;
+/** The margin kept around ranges costs this many times more where it may be crossed. */
+const LOOSE_MARGIN = 3;
 /** A* heuristic: straight distance × this (1: plain land; above ROAD_REUSE: a little greedy). */
 const HEURISTIC = 1;
 /** Routing cost of crossing a river where no road crosses it yet (a new bridge). */
@@ -181,11 +186,11 @@ function generateSettlements(map) {
      * roads where it pays), then draw the stretches no road covers yet,
      * each from its end (a place, or a junction on a road) to the next.
      */
-    const build = (i, j, kind, maxDetour) => {
+    const build = (i, j, kind, maxDetour, loose = false) => {
         // (j: a place, or a point { at } on a road)
         const [a, b] = [settlements[i].at, typeof j === 'number' ? settlements[j].at : j.at];
         const straight = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        const cells = route(grid, a, b, onCell, kind === 'highway' ? { national: true, winding: true } : {});
+        const cells = route(grid, a, b, onCell, kind === 'highway' ? { national: true, winding: true } : { loose });
         if (!cells || cells.length * CELL * 0.85 > straight * maxDetour + 4 * CELL) return false;
         let start = null; // { at, index } of the stretch being followed
         let lastRoad = -1; // the road the route was last on (or beside)
@@ -339,6 +344,52 @@ function generateSettlements(map) {
         'small',
         MAX_DETOUR,
     );
+    // Every place on a road: one no road reaches yet gets a small road to
+    // the nearest road (often one passing close by), or else to one of the
+    // nearest places, with more of a detour allowed, and the margin around
+    // ranges crossable (places hemmed in by mountains)
+    const SQUARE = 32;
+    const filed = new Map();
+    const file = (q) => {
+        const k = `${Math.floor(q[0] / SQUARE)},${Math.floor(q[1] / SQUARE)}`;
+        if (!filed.has(k)) filed.set(k, []);
+        filed.get(k).push(q);
+    };
+    const fileRoad = (r) => r.points.forEach(file);
+    roads.forEach(fileRoad);
+    /** The nearest road point within `reach` squares around a point, or null. */
+    const nearestRoad = ([x, y], reach) => {
+        let best = null;
+        const [i0, j0] = [Math.floor(x / SQUARE), Math.floor(y / SQUARE)];
+        for (let i = i0 - reach; i <= i0 + reach; i++)
+            for (let j = j0 - reach; j <= j0 + reach; j++)
+                for (const q of filed.get(`${i},${j}`) ?? []) {
+                    const d = Math.hypot(q[0] - x, q[1] - y);
+                    if (!best || d < best.d) best = { d, q };
+                }
+        return best;
+    };
+    for (let i = 0; i < settlements.length; i++) {
+        const at = settlements[i].at;
+        const near = nearestRoad(at, 1);
+        if (near && near.d < VISITED) continue;
+        const before = roads.length;
+        const best = near ?? nearestRoad(at, 6);
+        if (!(best && build(i, { at: best.q }, 'small', LONELY_DETOUR, true))) {
+            // (the nearest places on the same land: on an island, its others)
+            const ground = grid.looseArea[grid.cellOf(at)];
+            const nearest = settlements
+                .map((st, j) => ({
+                    j,
+                    d: j === i || grid.looseArea[grid.cellOf(st.at)] !== ground ? Infinity : Math.hypot(st.at[0] - at[0], st.at[1] - at[1]),
+                }))
+                .filter((n) => n.d < Infinity)
+                .sort((u, v) => u.d - v.d)
+                .slice(0, 4);
+            for (const { j } of nearest) if (build(i, j, 'small', LONELY_DETOUR, true)) break;
+        }
+        for (let r = before; r < roads.length; r++) fileRoad(roads[r]);
+    }
     return { settlements, roads, bridges };
 }
 
@@ -414,42 +465,53 @@ function costGrid(map) {
     }
     // Ranges: impassable wherever they lie (they are drawn over borders),
     // and one cell around them, to keep a little away
+    // (loose: for a place no road reaches otherwise, the margin may be
+    // crossed, at LOOSE_MARGIN times the cost; never the range itself)
     const inRange = new Uint8Array(nx * ny);
     for (const r of map.provinces.filter((p) => p.terrain === 'range')) eachCellInside(r.polygon, (k) => (inRange[k] = 1));
+    const loose = cost.map((c, k) => (inRange[k] ? Infinity : c));
     for (let k = 0; k < nx * ny; k++) {
         if (!inRange[k]) continue;
         const [x, y] = [k % nx, Math.floor(k / nx)];
         for (let dy = -1; dy <= 1; dy++)
             for (let dx = -1; dx <= 1; dx++) {
                 const [x2, y2] = [x + dx, y + dy];
-                if (x2 >= 0 && y2 >= 0 && x2 < nx && y2 < ny) cost[y2 * nx + x2] = Infinity;
+                if (x2 < 0 || y2 < 0 || x2 >= nx || y2 >= ny) continue;
+                const n = y2 * nx + x2;
+                if (!inRange[n] && cost[n] !== Infinity) loose[n] = cost[n] * LOOSE_MARGIN;
+                cost[n] = Infinity;
             }
     }
     const cellOf = ([x, y]) => Math.min(ny - 1, Math.max(0, gyOf(y))) * nx + Math.min(nx - 1, Math.max(0, gxOf(x)));
     const cellCentre = (k) => centreOf(k % nx, Math.floor(k / nx));
     // Connected stretches of land (a route between two never exists)
-    const area = new Int32Array(nx * ny).fill(-1);
-    for (let k0 = 0, next = 0; k0 < nx * ny; k0++) {
-        if (cost[k0] === Infinity || area[k0] >= 0) continue;
-        const stack = [k0];
-        area[k0] = next;
-        while (stack.length) {
-            const k = stack.pop();
-            const x = k % nx;
-            const y = (k - x) / nx;
-            for (let dy = -1; dy <= 1; dy++)
-                for (let dx = -1; dx <= 1; dx++) {
-                    const [x2, y2] = [x + dx, y + dy];
-                    if (x2 < 0 || y2 < 0 || x2 >= nx || y2 >= ny) continue;
-                    const n = y2 * nx + x2;
-                    if (cost[n] === Infinity || area[n] >= 0) continue;
-                    if (dx && dy && (cost[y * nx + x2] === Infinity || cost[y2 * nx + x] === Infinity)) continue;
-                    area[n] = next;
-                    stack.push(n);
-                }
+    const areasOf = (costs) => {
+        const area = new Int32Array(nx * ny).fill(-1);
+        for (let k0 = 0, next = 0; k0 < nx * ny; k0++) {
+            if (costs[k0] === Infinity || area[k0] >= 0) continue;
+            const stack = [k0];
+            area[k0] = next;
+            while (stack.length) {
+                const k = stack.pop();
+                const x = k % nx;
+                const y = (k - x) / nx;
+                for (let dy = -1; dy <= 1; dy++)
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const [x2, y2] = [x + dx, y + dy];
+                        if (x2 < 0 || y2 < 0 || x2 >= nx || y2 >= ny) continue;
+                        const n = y2 * nx + x2;
+                        if (costs[n] === Infinity || area[n] >= 0) continue;
+                        if (dx && dy && (costs[y * nx + x2] === Infinity || costs[y2 * nx + x] === Infinity)) continue;
+                        area[n] = next;
+                        stack.push(n);
+                    }
+            }
+            next++;
         }
-        next++;
-    }
+        return area;
+    };
+    const area = areasOf(cost);
+    const looseArea = areasOf(loose);
     // Working arrays for the searches (see route())
     const scratch = { best: new Float64Array(nx * ny), from: new Int32Array(nx * ny), stamp: new Uint32Array(nx * ny), run: 0 };
     return {
@@ -458,6 +520,8 @@ function costGrid(map) {
         cost,
         province,
         area,
+        loose,
+        looseArea,
         rivers: riversOf(map).borders,
         cellOf,
         cellCentre,
@@ -481,16 +545,18 @@ function riverCrossed(grid, k, n) {
  * unless a road already crosses there.
  * @returns {number[]|null} Its cells, from a to b.
  */
-function route(grid, a, b, onCell, { national = false, winding = false } = {}) {
+function route(grid, a, b, onCell, { national = false, winding = false, loose = false } = {}) {
     const { nx, ny, scratch } = grid;
-    // (highways: their own costs, worked out once per grid)
-    const base = winding ? highwayCosts(grid) : grid.cost;
+    // (highways: their own costs, worked out once per grid; loose: the
+    // margin around ranges allowed, see costGrid)
+    const base = winding ? highwayCosts(grid) : loose ? grid.loose : grid.cost;
+    const areas = loose ? grid.looseArea : grid.area;
     const cost = national
         ? (k) => (grid.province[k] < 0 ? Infinity : onCell[k] >= 0 ? base[k] * ROAD_REUSE : base[k])
         : (k) => (onCell[k] >= 0 ? base[k] * ROAD_REUSE : base[k]);
     const start = grid.cellOf(a);
     const goal = grid.cellOf(b);
-    if (cost(start) === Infinity || cost(goal) === Infinity || grid.area[start] !== grid.area[goal]) return null;
+    if (cost(start) === Infinity || cost(goal) === Infinity || areas[start] !== areas[goal]) return null;
     const [gx, gy] = [goal % nx, Math.floor(goal / nx)];
     // (the straight distance: a little greedy where roads make it cheaper,
     // which keeps the search small; routes are hardly worse)
@@ -660,7 +726,21 @@ function spot(p, rng, placed, grid) {
             if (placed.some((s) => Math.hypot(s.at[0] - pt[0], s.at[1] - pt[1]) < room.apart)) continue;
             return round(pt);
         }
-    return round(p.center);
+    // No room anywhere: the cell of the province nearest its middle that a
+    // road can reach (crossing a range's margin if need be), never under a
+    // range (a small province's middle can be)
+    let best = null;
+    const [k0, k1] = [grid.cellOf([box[0], box[1]]), grid.cellOf([box[2], box[3]])];
+    for (let y = Math.floor(k0 / grid.nx); y <= Math.floor(k1 / grid.nx); y++)
+        for (let x = k0 % grid.nx; x <= k1 % grid.nx; x++) {
+            const k = y * grid.nx + x;
+            if (grid.loose[k] === Infinity) continue;
+            const c = grid.cellCentre(k);
+            if (!inside(c, p.polygon)) continue;
+            const d = Math.hypot(c[0] - p.center[0], c[1] - p.center[1]);
+            if (!best || d < best.d) best = { d, c };
+        }
+    return round(best ? best.c : p.center);
 }
 
 /** Union-find: which places are connected. */

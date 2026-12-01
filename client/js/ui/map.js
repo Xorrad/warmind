@@ -387,7 +387,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         const counter = e.target.closest?.('[data-unit-id]');
         const unit = counter && unitsShown.find((u) => u.id === Number(counter.dataset.unitId));
         const id = unit ? unit.province : e.target.dataset?.id === undefined ? null : Number(e.target.dataset.id);
-        if (id === null || !map.provinces[id]) return hideTooltip();
+        if (id === null || !map.provinces[id] || map.provinces[id].terrain === 'range') return hideTooltip();
         if (id !== tooltipId) {
             tooltipId = id;
             tooltip.replaceChildren(...tooltipContent(map, map.provinces[id], placeOf.get(id), unitsShown));
@@ -412,8 +412,9 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             return;
         }
         const id = e.target.dataset?.id === undefined ? null : Number(e.target.dataset.id);
-        // Clicking the selected province again deselects it
-        select(id === selectedId ? null : id);
+        // Clicking the selected province again deselects it; a mountain
+        // range is not a place: clicking one deselects too
+        select(id === selectedId || map?.provinces[id]?.terrain === 'range' ? null : id);
     });
     // So does clicking the table around the map
     container.parentElement.addEventListener('click', (e) => {
