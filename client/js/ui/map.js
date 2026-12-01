@@ -235,8 +235,8 @@ function settlementLayer(settlements) {
 const SEA = '#b7d2dc';
 /** Mountain ranges: a soft brown, like the relief shading of an atlas. */
 const RANGE = '#d3c3a1';
-/** Mountain ranges in the political view: a dark grey hatch on light grey. */
-const RANGE_HATCH = { ground: '#cfccc6', ink: '#46443f' };
+/** Mountain ranges in the political view: a pale warm ground, as on an atlas (see rangeRelief). */
+const RANGE_ATLAS = '#ded3bb';
 /** Colour of foreign land: the plain cream of an atlas's other countries. */
 const FOREIGN_LAND = '#ece2c8';
 /** Id of the group holding the whole map (there is one map per page). */
@@ -356,7 +356,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         // Political view: the flat, muted colours of a printed atlas
         if (mode !== 'terrain' && terrain.passable) return atlasInk(map.factions[province.owner].color);
         // Ranges: hatched in the political view, peaks in the terrain view
-        if (province.terrain === 'range') return mode === 'terrain' ? RANGE : `url(#${CONTENT_ID}-range-hatch)`;
+        if (province.terrain === 'range') return mode === 'terrain' ? RANGE : RANGE_ATLAS;
         return paleInk(terrain.color);
     }
 
@@ -415,7 +415,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 const icons = el('g', { class: 'mountains' });
                 ranges.push([p, icons]);
                 // (and a dark outline, shown in the political view)
-                overlayLayer.append(path, icons, ...rangeOutline(p.id, path.getAttribute('d')));
+                overlayLayer.append(path, icons, ...rangeOutline(p.id, path.getAttribute('d')), rangeRelief(p, map.seed));
                 // Kept over the range, even when it is brought to the front
                 mountainsOf.set(path, icons);
             } else provinceLayer.append(path);
@@ -463,7 +463,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             unitLayer,
             fade.overlay,
         );
-        fade.defs.append(wavePattern(), rangeHatch());
+        fade.defs.append(wavePattern());
         // Terrain icons (trees, mountains, hills, grass), fading out towards
         // the edges, clear of roads and settlements: only seen in the
         // terrain view, so drawn the first time it shows (they take time)
@@ -1061,28 +1061,9 @@ function waveTexture(d) {
 }
 
 /**
- * Mountain ranges in the political view: dashed diagonal lines in dark
- * ink over the ranges' colour (in map units, so it runs on evenly).
- */
-function rangeHatch() {
-    const pattern = el('pattern', {
-        id: `${CONTENT_ID}-range-hatch`,
-        width: 6,
-        height: 6,
-        patternUnits: 'userSpaceOnUse',
-        patternTransform: 'rotate(45)',
-    });
-    pattern.append(
-        el('rect', { width: 6, height: 6, fill: RANGE_HATCH.ground }),
-        el('line', { class: 'range-hatch', x1: 0, y1: 0, x2: 0, y2: 6, stroke: RANGE_HATCH.ink }),
-    );
-    return pattern;
-}
-
-/**
- * A range's dark outline, fading towards its inside (political view):
- * strokes of growing width and falling opacity, clipped to the range so
- * only their inner half shows. No blur.
+ * A range's edge, shaded towards its inside (political view): strokes of
+ * growing width and falling opacity, clipped to the range so only their
+ * inner half shows. No blur.
  * @param {number} id
  * @param {string} d The range's outline.
  */
@@ -1092,13 +1073,61 @@ function rangeOutline(id, d) {
     clip.append(el('path', { d }));
     const group = el('g', { class: 'range-outline', 'clip-path': `url(#${clipId})` });
     for (const [width, opacity] of [
-        [14, 0.1],
-        [8, 0.18],
-        [4, 0.35],
-        [2.4, 0.9],
+        [12, 0.07],
+        [6, 0.12],
+        [1.4, 0.8],
     ])
         group.append(el('path', { d, 'stroke-width': width, 'stroke-opacity': opacity }));
     return [clip, group];
+}
+
+/** Hachures: spacing along the ridge, and length as a share of the range's half-width there. */
+const HACHURE_STEP = 2.6;
+const HACHURE_LENGTH = [0.45, 0.85];
+
+/**
+ * A range's relief as on an old atlas (political view): its ridge line,
+ * with short strokes (hachures) down both slopes, longer where the range is
+ * wider, a little irregular. Seeded: a range always looks the same.
+ * @param {import('/engine/mapgen.js').Province} range With its `spine`.
+ */
+function rangeRelief(range, seed) {
+    const group = el('g', { class: 'range-relief' });
+    const spine = range.spine;
+    if (!spine || spine.length < 2) return group;
+    const rng = createRng(`${seed}:relief:${range.id}`);
+    const f = (n) => n.toFixed(1);
+    // Half-width of the range at a point of its ridge: to its nearest edge
+    const halfWidth = ([x, y]) => Math.min(...range.polygon.map(([px, py]) => Math.hypot(px - x, py - y)));
+    let d = '';
+    let carry = 0;
+    for (let i = 1; i < spine.length; i++) {
+        const [a, b] = [spine[i - 1], spine[i]];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!len) continue;
+        const [tx, ty] = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        let s = carry;
+        for (; s < len; s += HACHURE_STEP) {
+            const p = [a[0] + tx * s, a[1] + ty * s];
+            const w = halfWidth(p);
+            for (const side of [1, -1]) {
+                const reach = w * rng.range(...HACHURE_LENGTH);
+                if (reach < 1.2) continue;
+                // Down the slope, a little slanted
+                const tilt = rng.range(-0.25, 0.25);
+                const [nx, ny] = [-ty * side + tx * tilt, tx * side + ty * tilt];
+                const start = w * 0.12;
+                d += `M${f(p[0] + nx * start)},${f(p[1] + ny * start)}L${f(p[0] + nx * reach)},${f(p[1] + ny * reach)}`;
+            }
+        }
+        // (the next stroke falls this far into the next stretch)
+        carry = s - len;
+    }
+    group.append(
+        el('path', { class: 'range-hachures', d }),
+        el('path', { class: 'range-ridge', d: `M${spine.map((q) => q.map(f).join(',')).join('L')}` }),
+    );
+    return group;
 }
 
 /**
