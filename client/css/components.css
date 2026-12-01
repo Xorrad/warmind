@@ -2906,6 +2906,24 @@ input[type='radio'] {
     fill: #1f1914;
 }
 
+/* Abroad, roads, rivers, lakes and places are fainter: they set the scene
+   without drawing the eye (stroke and fill opacity: cheaper to draw than
+   opacity, which would make a layer of each) */
+.roads .abroad,
+.water .abroad {
+    stroke-opacity: 0.45;
+}
+
+.water .lake.abroad,
+.settlements .abroad {
+    stroke-opacity: 0.45;
+    fill-opacity: 0.45;
+}
+
+.place-name.abroad {
+    fill-opacity: 0.5;
+}
+
 /* Town and village names: shown from a zoom level up, in plain black ink */
 .place-name {
     display: none;

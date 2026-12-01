@@ -183,7 +183,7 @@ export function cutOut(points, holes) {
  * Roads: one element each (skipped out of view), none inside the sign of a
  * town or a capital (its inside shows the land).
  */
-function roadLayer(roads, settlements) {
+function roadLayer(roads, settlements, isAbroad = () => false) {
     const layer = el('g', { class: 'roads' });
     const holes = holeIndex(settlements.filter((s) => SIGN_HOLE[s.kind]).map((s) => ({ at: s.at, r: SIGN_HOLE[s.kind] })));
     const path = (points) =>
@@ -191,18 +191,35 @@ function roadLayer(roads, settlements) {
             .map((piece) => roadPath({ points: piece }))
             .join('');
     // Small roads first (a thin line), then medium (two thin parallel lines,
-    // the land showing between them), highways (red) over them
-    const draw = (kind, cls, d) => d && layer.append(el('path', { class: cls, d, 'data-kind': kind }));
-    for (const r of roads) if (r.kind === 'small') draw('small', 'road-small', path(r.points));
-    for (const r of roads)
-        if (r.kind === 'medium')
-            draw(
-                'medium',
-                'road-medium',
-                [MEDIUM_ROAD_HALF_GAP, -MEDIUM_ROAD_HALF_GAP].map((gap) => path(offsetLine(r.points, gap))).join(''),
-            );
-    for (const r of roads) if (r.kind === 'highway') draw('highway', 'road-highway', path(r.points));
+    // the land showing between them), highways (red) over them; the
+    // stretches abroad fainter (.abroad)
+    const draw = (kind, points) => {
+        for (const { points: run, abroad } of splitAbroad(points, isAbroad)) {
+            const d =
+                kind === 'medium'
+                    ? [MEDIUM_ROAD_HALF_GAP, -MEDIUM_ROAD_HALF_GAP].map((gap) => path(offsetLine(run, gap))).join('')
+                    : path(run);
+            if (d) layer.append(el('path', { class: `road-${kind}${abroad ? ' abroad' : ''}`, d, 'data-kind': kind }));
+        }
+    };
+    for (const kind of ['small', 'medium', 'highway']) for (const r of roads) if (r.kind === kind) draw(kind, r.points);
     return layer;
+}
+
+/**
+ * A line in runs at home and abroad (each run sharing its end point with
+ * the next, so they join).
+ * @returns {{ points: [number, number][], abroad: boolean }[]}
+ */
+export function splitAbroad(points, isAbroad) {
+    const runs = [];
+    for (const pt of points) {
+        const abroad = isAbroad(pt);
+        const last = runs.at(-1);
+        if (last && last.abroad === abroad) last.points.push(pt);
+        else runs.push({ points: last ? [last.points.at(-1), pt] : [pt], abroad });
+    }
+    return runs.filter((r) => r.points.length >= 2);
 }
 
 /**
@@ -216,15 +233,17 @@ function settlementLayer(settlements, roads = []) {
     for (const {
         at: [x, y],
         kind,
+        foreign,
     } of settlements) {
         if (kind === 'capital') continue;
-        // As on an atlas: a town is a hollow circle, a village a dot
-        if (kind === 'town') layer.append(el('circle', { class: 'town', cx: x, cy: y, r: 3.1 }));
-        else layer.append(el('circle', { class: 'village', cx: x, cy: y, r: 1.5 }));
+        // As on an atlas: a town is a hollow circle, a village a dot (fainter abroad)
+        const cls = `${kind}${foreign ? ' abroad' : ''}`;
+        if (kind === 'town') layer.append(el('circle', { class: cls, cx: x, cy: y, r: 3.1 }));
+        else layer.append(el('circle', { class: cls, cx: x, cy: y, r: 1.5 }));
     }
-    for (const { kind, name, spot } of placeLabels(settlements, roads)) {
+    for (const { kind, name, spot, foreign } of placeLabels(settlements, roads)) {
         const label = el('text', {
-            class: `place-name ${kind}-name`,
+            class: `place-name ${kind}-name${foreign ? ' abroad' : ''}`,
             x: spot.x.toFixed(1),
             y: spot.y.toFixed(1),
             'text-anchor': spot.anchor,
@@ -298,7 +317,7 @@ export function placeLabels(settlements, roads) {
             if (!best || score < best.score) best = { score, spot, box };
         });
         placed.push(best.box);
-        out.push({ at: st.at, kind: st.kind, name: st.name, spot: best.spot });
+        out.push({ at: st.at, kind: st.kind, name: st.name, foreign: Boolean(st.foreign), spot: best.spot });
     }
     return out;
 }
@@ -522,10 +541,10 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             provinceLayer,
             waveLayer,
             graticule(map, foreign.ring),
-            waterLayer(riversOf(map)),
+            waterLayer(riversOf(map), places.isAbroad),
             bandLayer,
             borderLayer,
-            roadLayer(places.roads, places.settlements),
+            roadLayer(places.roads, places.settlements, places.isAbroad),
             iconLayer,
             overlayLayer,
             settlementLayer(places.settlements, places.roads),
@@ -854,19 +873,33 @@ function terrainIcon() {
 }
 
 /** Rivers (wider downstream, in three stretches) and lakes, in the sea's blue. */
-function waterLayer({ rivers, lakes }) {
+function waterLayer({ rivers, lakes }, isAbroad = () => false) {
     const layer = el('g', { class: 'water' });
     const f = (n) => n.toFixed(1);
     for (const { points } of rivers) {
         const third = Math.ceil(points.length / 3);
         for (let part = 0; part < 3; part++) {
             const piece = points.slice(part * third, (part + 1) * third + 1);
-            if (piece.length < 2) continue;
-            layer.append(el('path', { class: `river river-${part}`, d: `M${piece.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}` }));
+            // (fainter abroad)
+            for (const { points: run, abroad } of splitAbroad(piece, isAbroad))
+                layer.append(
+                    el('path', {
+                        class: `river river-${part}${abroad ? ' abroad' : ''}`,
+                        d: `M${run.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}`,
+                    }),
+                );
         }
     }
-    for (const { points } of lakes)
-        layer.append(el('path', { class: 'lake', d: `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}Z`, fill: SEA }));
+    for (const { points } of lakes) {
+        const abroad = isAbroad(points[0]);
+        layer.append(
+            el('path', {
+                class: `lake${abroad ? ' abroad' : ''}`,
+                d: `M${points.map(([x, y]) => `${f(x)},${f(y)}`).join('L')}Z`,
+                fill: SEA,
+            }),
+        );
+    }
     return layer;
 }
 
