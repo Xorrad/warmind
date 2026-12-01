@@ -77,7 +77,14 @@ const HIGHWAY_SPUR = 110;
 const HIGHWAY_SPUR_DETOUR = 1.7;
 /** A place this close to a road (map units) is on it; one that is not gets a road, with this detour allowed. */
 const VISITED = 3;
-const LONELY_DETOUR = 4;
+/**
+ * A place no road reaches moves onto a road at most MOVE_REACH map units
+ * away (in its province, at least PLACE_APART from other places), or else
+ * a small road at most BEND_REACH away bends to go through it.
+ */
+const MOVE_REACH = 28;
+const PLACE_APART = 10;
+const BEND_REACH = 70;
 /** The margin kept around ranges costs this many times more where it may be crossed. */
 const LOOSE_MARGIN = 3;
 /** A* heuristic: straight distance × this (1: plain land; above ROAD_REUSE: a little greedy). */
@@ -99,7 +106,7 @@ const cache = new Map();
  * do not matter). `bridges` holds the borders (borderKey) a road crosses a
  * river on.
  * @param {import('./mapgen.js').GameMap} map
- * @returns {{ settlements: Settlement[], roads: Road[], bridges: Set<string> }}
+ * @returns {{ settlements: Settlement[], roads: Road[], bridges: Set<string>, isAbroad: (pt: [number, number]) => boolean }}
  */
 export function settlementsOf(map) {
     const key = `${map.seed}|${map.version}|${map.width}x${map.height}|${map.provinces.length}`;
@@ -136,7 +143,14 @@ function generateSettlements(map) {
     for (const c of grid.foreignCells) {
         const rng = createRng(`${map.seed}:settlements:foreign:${c.id}`);
         const kind = rng.next() < FOREIGN_TOWN_CHANCE ? 'town' : 'village';
-        settlements.push({ at: spot(c, rng, settlements, grid), kind, province: -1, foreign: true, name: placeName(rng, used, kind) });
+        settlements.push({
+            at: spot(c, rng, settlements, grid),
+            kind,
+            province: -1,
+            foreign: true,
+            cell: c.id,
+            name: placeName(rng, used, kind),
+        });
     }
 
     // Candidate links: Delaunay neighbours, shortest first
@@ -190,7 +204,14 @@ function generateSettlements(map) {
         // (j: a place, or a point { at } on a road)
         const [a, b] = [settlements[i].at, typeof j === 'number' ? settlements[j].at : j.at];
         const straight = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        const cells = route(grid, a, b, onCell, kind === 'highway' ? { national: true, winding: true } : { loose });
+        // (small roads may squeeze past ranges, through the margin kept around them)
+        const cells = route(
+            grid,
+            a,
+            b,
+            onCell,
+            kind === 'highway' ? { national: true, winding: true } : { loose: loose || kind === 'small' },
+        );
         if (!cells || cells.length * CELL * 0.85 > straight * maxDetour + 4 * CELL) return false;
         let start = null; // { at, index } of the stretch being followed
         let lastRoad = -1; // the road the route was last on (or beside)
@@ -344,53 +365,64 @@ function generateSettlements(map) {
         'small',
         MAX_DETOUR,
     );
-    // Every place on a road: one no road reaches yet gets a small road to
-    // the nearest road (often one passing close by), or else to one of the
-    // nearest places, with more of a detour allowed, and the margin around
-    // ranges crossable (places hemmed in by mountains)
+    // Every place on a road, without adding links: a place no road reaches
+    // moves onto a road passing nearby (in its own province), or else a
+    // small road nearby bends to go through it. One far from every road
+    // stays as it is (alone on an island, say).
     const SQUARE = 32;
     const filed = new Map();
-    const file = (q) => {
-        const k = `${Math.floor(q[0] / SQUARE)},${Math.floor(q[1] / SQUARE)}`;
-        if (!filed.has(k)) filed.set(k, []);
-        filed.get(k).push(q);
-    };
-    const fileRoad = (r) => r.points.forEach(file);
+    const fileRoad = (r, id) =>
+        r.points.forEach((q, n) => {
+            const k = `${Math.floor(q[0] / SQUARE)},${Math.floor(q[1] / SQUARE)}`;
+            if (!filed.has(k)) filed.set(k, []);
+            filed.get(k).push({ q, id, n });
+        });
     roads.forEach(fileRoad);
-    /** The nearest road point within `reach` squares around a point, or null. */
-    const nearestRoad = ([x, y], reach) => {
-        let best = null;
+    /** Road points within `reach` (map units) of a point, nearest first. */
+    const roadsNear = ([x, y], reach, keep = () => true) => {
+        const found = [];
+        const r = Math.ceil(reach / SQUARE);
         const [i0, j0] = [Math.floor(x / SQUARE), Math.floor(y / SQUARE)];
-        for (let i = i0 - reach; i <= i0 + reach; i++)
-            for (let j = j0 - reach; j <= j0 + reach; j++)
-                for (const q of filed.get(`${i},${j}`) ?? []) {
-                    const d = Math.hypot(q[0] - x, q[1] - y);
-                    if (!best || d < best.d) best = { d, q };
+        for (let i = i0 - r; i <= i0 + r; i++)
+            for (let j = j0 - r; j <= j0 + r; j++)
+                for (const hit of filed.get(`${i},${j}`) ?? []) {
+                    const d = Math.hypot(hit.q[0] - x, hit.q[1] - y);
+                    if (d <= reach && keep(hit)) found.push({ ...hit, d });
                 }
-        return best;
+        return found.sort((u, v) => u.d - v.d);
     };
+    const cellsById = new Map(grid.foreignCells.map((c) => [c.id, c]));
+    const shapeOf = (st) => (st.foreign ? cellsById.get(st.cell)?.polygon : map.provinces[st.province].polygon);
+    const roomy = (pt, i) => settlements.every((o, j) => j === i || Math.hypot(o.at[0] - pt[0], o.at[1] - pt[1]) >= PLACE_APART);
     for (let i = 0; i < settlements.length; i++) {
-        const at = settlements[i].at;
-        const near = nearestRoad(at, 1);
-        if (near && near.d < VISITED) continue;
-        const before = roads.length;
-        const best = near ?? nearestRoad(at, 6);
-        if (!(best && build(i, { at: best.q }, 'small', LONELY_DETOUR, true))) {
-            // (the nearest places on the same land: on an island, its others)
-            const ground = grid.looseArea[grid.cellOf(at)];
-            const nearest = settlements
-                .map((st, j) => ({
-                    j,
-                    d: j === i || grid.looseArea[grid.cellOf(st.at)] !== ground ? Infinity : Math.hypot(st.at[0] - at[0], st.at[1] - at[1]),
-                }))
-                .filter((n) => n.d < Infinity)
-                .sort((u, v) => u.d - v.d)
-                .slice(0, 4);
-            for (const { j } of nearest) if (build(i, j, 'small', LONELY_DETOUR, true)) break;
+        const st = settlements[i];
+        if (st.kind === 'capital' || roadsNear(st.at, VISITED).length) continue;
+        const shape = shapeOf(st);
+        // On a road passing nearby, in its own province
+        const onto = roadsNear(st.at, MOVE_REACH).find(({ q }) => shape && inside(q, shape) && roomy(q, i));
+        if (onto) {
+            st.at = [Math.round(onto.q[0] * 10) / 10, Math.round(onto.q[1] * 10) / 10];
+            continue;
         }
-        for (let r = before; r < roads.length; r++) fileRoad(roads[r]);
+        // Or a small road nearby bends to go through it
+        const near = roadsNear(st.at, BEND_REACH, ({ id }) => roads[id].kind === 'small')[0];
+        if (!near) continue;
+        const road = roads[near.id];
+        const bent = bendThrough(road.points, near.n, st.at, grid, onCell, createRng(`${map.seed}:bend:${i}`));
+        if (!bent) continue;
+        road.points = bent.points;
+        for (const k of bent.cells) {
+            if (onCell[k] < 0) onCell[k] = near.id;
+        }
+        for (let n = 1; n < bent.cells.length; n++) {
+            const crossed = riverCrossed(grid, bent.cells[n - 1], bent.cells[n]);
+            if (crossed) bridges.add(crossed);
+        }
+        fileRoad(road, near.id);
     }
-    return { settlements, roads, bridges };
+    /** Whether a point is abroad (in no province of the map: foreign land or sea, or beyond). */
+    const isAbroad = (pt) => grid.province[grid.cellOf(pt)] < 0;
+    return { settlements, roads, bridges, isAbroad };
 }
 
 /** A name for a town or village, in the style of the provinces'. */
@@ -636,6 +668,38 @@ function meanderField(grid) {
         }
     grid.meander = field;
     return field;
+}
+
+/**
+ * A road bent to go through a point: its stretch around point n (as long
+ * on either side as the point is far from it, at least 12 units) is
+ * replaced by a way from one end of that stretch to the point and on to
+ * the other end (routed, smoothed, a little jittered). Null when there is
+ * no such way, or only a long one.
+ * @returns {{ points: [number, number][], cells: number[] } | null}
+ */
+function bendThrough(points, n, at, grid, onCell, rng) {
+    const far = Math.max(12, Math.hypot(points[n][0] - at[0], points[n][1] - at[1]) * 1.2);
+    const walk = (step) => {
+        let [k, run] = [n, 0];
+        while (k + step >= 0 && k + step < points.length && run < far) {
+            run += Math.hypot(points[k + step][0] - points[k][0], points[k + step][1] - points[k][1]);
+            k += step;
+        }
+        return k;
+    };
+    const [a, b] = [walk(-1), walk(1)];
+    if (a === b) return null;
+    const [from, to] = [points[a], points[b]];
+    const there = route(grid, from, at, onCell, { loose: true });
+    const back = route(grid, at, to, onCell, { loose: true });
+    if (!there || !back) return null;
+    const line = [...routeLine(there, from, at, grid), ...routeLine(back, at, to, grid).slice(1)];
+    const length = line.reduce((sum, q, k) => sum + (k ? Math.hypot(q[0] - line[k - 1][0], q[1] - line[k - 1][1]) : 0), 0);
+    const direct = Math.hypot(at[0] - from[0], at[1] - from[1]) + Math.hypot(to[0] - at[0], to[1] - at[1]);
+    if (length > direct * 2 + 16) return null;
+    const detour = jitter(smoothRoute(line), rng);
+    return { points: [...points.slice(0, a), ...detour, ...points.slice(b + 1)], cells: [...there, ...back] };
 }
 
 /** A stretch of route as a polyline: its exact ends, and every other cell centre between. */
