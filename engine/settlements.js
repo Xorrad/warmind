@@ -53,7 +53,19 @@ const ROAD_REUSE = 0.45;
  * way by road is more than `factor` times the straight distance, for
  * neighbours at most `reach` apart (map units).
  */
-const LOOPS = { highway: { factor: 1.6, reach: Infinity }, medium: { factor: 2, reach: 170 }, small: { factor: 2.4, reach: 75 } };
+const LOOPS = { highway: { factor: 1.6, reach: Infinity }, medium: { factor: 2, reach: 170 }, small: { factor: 1.8, reach: 110 } };
+/**
+ * Highways: they keep to the country, wind with the land (terrain costs
+ * raised to this power: valleys and plains much preferred), and meander
+ * (a smooth, seeded cost field, up to this much extra, over waves about
+ * MEANDER_WAVE cells long).
+ */
+const HIGHWAY_TERRAIN = 2;
+const MEANDER = 1.6;
+const MEANDER_WAVE = 6;
+/** Towns this close to a highway (map units) are linked to it if the way by road is long. */
+const HIGHWAY_SPUR = 110;
+const HIGHWAY_SPUR_DETOUR = 1.7;
 /** A* heuristic: straight distance × this (1: plain land; above ROAD_REUSE: a little greedy). */
 const HEURISTIC = 1;
 /** Routing cost of crossing a river where no road crosses it yet (a new bridge). */
@@ -161,9 +173,10 @@ function generateSettlements(map) {
      * each from its end (a place, or a junction on a road) to the next.
      */
     const build = (i, j, kind, maxDetour) => {
-        const [a, b] = [settlements[i].at, settlements[j].at];
+        // (j: a place, or a point { at } on a road)
+        const [a, b] = [settlements[i].at, typeof j === 'number' ? settlements[j].at : j.at];
         const straight = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        const cells = route(grid, a, b, onCell);
+        const cells = route(grid, a, b, onCell, kind === 'highway' ? { national: true, winding: true } : {});
         if (!cells || cells.length * CELL * 0.85 > straight * maxDetour + 4 * CELL) return false;
         let start = null; // { at, index } of the stretch being followed
         let lastRoad = -1; // the road the route was last on (or beside)
@@ -201,13 +214,13 @@ function generateSettlements(map) {
             }
         }
         if (start) finish(b, cells.length - 1);
-        all.join(i, j);
+        if (typeof j === 'number') all.join(i, j);
         return true;
     };
 
     /** Length of the way by road between two places, or Infinity beyond `limit`. */
     const roadDistance = (i, j, limit) => {
-        const [from, to] = [cellOf(settlements[i].at), cellOf(settlements[j].at)];
+        const [from, to] = [cellOf(settlements[i].at), cellOf(typeof j === 'number' ? settlements[j].at : j.at)];
         const { best: dist, stamp } = grid.scratch;
         const run = ++grid.scratch.run;
         dist[from] = 0;
@@ -259,6 +272,19 @@ function generateSettlements(map) {
         'medium',
         MAX_DETOUR,
     );
+    // Towns near a highway get a road to it, when the way round is long
+    const highwayPoints = roads.filter((r) => r.kind === 'highway').flatMap((r) => r.points.filter((_, n) => n % 3 === 0));
+    for (const i of indices((s) => s.kind === 'town' && !s.foreign)) {
+        const at = settlements[i].at;
+        let best = null;
+        for (const q of highwayPoints) {
+            const d = Math.hypot(q[0] - at[0], q[1] - at[1]);
+            if (!best || d < best.d) best = { d, q };
+        }
+        if (!best || best.d > HIGHWAY_SPUR || best.d < 2 * CELL) continue;
+        if (roadDistance(i, { at: best.q }, best.d * HIGHWAY_SPUR_DETOUR) > best.d * HIGHWAY_SPUR_DETOUR)
+            build(i, { at: best.q }, 'medium', MAX_DETOUR);
+    }
     network(
         indices(() => true),
         'small',
@@ -305,7 +331,13 @@ function costGrid(map) {
      * Set every cell whose centre is inside a polygon: row by row, between
      * the points where the row's centre line crosses the outline (even-odd).
      */
-    const fill = (poly, c, id) => {
+    const fill = (poly, c, id) =>
+        eachCellInside(poly, (k) => {
+            cost[k] = c;
+            province[k] = id;
+        });
+    /** Call `visit` with every cell whose centre is inside a polygon. */
+    function eachCellInside(poly, visit) {
         let [top, bottom] = [Infinity, -Infinity];
         for (const q of poly) [top, bottom] = [Math.min(top, q[1]), Math.max(bottom, q[1])];
         for (let gy = Math.max(0, gyOf(top)); gy <= Math.min(ny - 1, gyOf(bottom)); gy++) {
@@ -321,35 +353,27 @@ function costGrid(map) {
                 // Cells whose centre x is in [left, right)
                 const from = Math.max(0, Math.ceil((crossings[k] - ox) / CELL - 0.5));
                 const to = Math.min(nx - 1, Math.ceil((crossings[k + 1] - ox) / CELL - 0.5) - 1);
-                for (let gx = from; gx <= to; gx++) {
-                    cost[gy * nx + gx] = c;
-                    province[gy * nx + gx] = id;
-                }
+                for (let gx = from; gx <= to; gx++) visit(gy * nx + gx);
             }
         }
-    };
+    }
     // Abroad (no province of the map: -1), then the country's provinces
     for (const c of foreign) fill(c.polygon, COST.foreign, -1);
     for (const p of map.provinces) {
         if (p.terrain === 'range') continue;
         fill(p.polygon, p.terrain === 'sea' ? Infinity : (COST[p.terrain] ?? 1.5), p.id);
     }
-    // Ranges: impassable wherever they lie (they are drawn over borders)
-    for (const r of map.provinces.filter((p) => p.terrain === 'range')) {
-        const xs = r.polygon.map((q) => q[0]);
-        const ys = r.polygon.map((q) => q[1]);
-        for (let gy = Math.max(0, gyOf(Math.min(...ys)) - 1); gy <= Math.min(ny - 1, gyOf(Math.max(...ys)) + 1); gy++)
-            for (let gx = Math.max(0, gxOf(Math.min(...xs)) - 1); gx <= Math.min(nx - 1, gxOf(Math.max(...xs)) + 1); gx++) {
-                const [cx, cy] = centreOf(gx, gy);
-                // The cell or its corners in the range: keep a little away from it
-                const near = [
-                    [cx, cy],
-                    [cx - CELL / 2, cy - CELL / 2],
-                    [cx + CELL / 2, cy - CELL / 2],
-                    [cx - CELL / 2, cy + CELL / 2],
-                    [cx + CELL / 2, cy + CELL / 2],
-                ].some((pt) => inside(pt, r.polygon));
-                if (near) cost[gy * nx + gx] = Infinity;
+    // Ranges: impassable wherever they lie (they are drawn over borders),
+    // and one cell around them, to keep a little away
+    const inRange = new Uint8Array(nx * ny);
+    for (const r of map.provinces.filter((p) => p.terrain === 'range')) eachCellInside(r.polygon, (k) => (inRange[k] = 1));
+    for (let k = 0; k < nx * ny; k++) {
+        if (!inRange[k]) continue;
+        const [x, y] = [k % nx, Math.floor(k / nx)];
+        for (let dy = -1; dy <= 1; dy++)
+            for (let dx = -1; dx <= 1; dx++) {
+                const [x2, y2] = [x + dx, y + dy];
+                if (x2 >= 0 && y2 >= 0 && x2 < nx && y2 < ny) cost[y2 * nx + x2] = Infinity;
             }
     }
     const cellOf = ([x, y]) => Math.min(ny - 1, Math.max(0, gyOf(y))) * nx + Math.min(nx - 1, Math.max(0, gxOf(x)));
@@ -379,7 +403,19 @@ function costGrid(map) {
     }
     // Working arrays for the searches (see route())
     const scratch = { best: new Float64Array(nx * ny), from: new Int32Array(nx * ny), stamp: new Uint32Array(nx * ny), run: 0 };
-    return { nx, ny, cost, province, area, rivers: riversOf(map).borders, cellOf, cellCentre, foreignCells: foreign, scratch };
+    return {
+        nx,
+        ny,
+        cost,
+        province,
+        area,
+        rivers: riversOf(map).borders,
+        cellOf,
+        cellCentre,
+        foreignCells: foreign,
+        scratch,
+        seed: map.seed,
+    };
 }
 
 /** The river border a step between two cells crosses (its borderKey), or null. */
@@ -396,9 +432,13 @@ function riverCrossed(grid, k, n) {
  * unless a road already crosses there.
  * @returns {number[]|null} Its cells, from a to b.
  */
-function route(grid, a, b, onCell) {
+function route(grid, a, b, onCell, { national = false, winding = false } = {}) {
     const { nx, ny, scratch } = grid;
-    const cost = (k) => (onCell[k] >= 0 ? grid.cost[k] * ROAD_REUSE : grid.cost[k]);
+    // (highways: their own costs, worked out once per grid)
+    const base = winding ? highwayCosts(grid) : grid.cost;
+    const cost = national
+        ? (k) => (grid.province[k] < 0 ? Infinity : onCell[k] >= 0 ? base[k] * ROAD_REUSE : base[k])
+        : (k) => (onCell[k] >= 0 ? base[k] * ROAD_REUSE : base[k]);
     const start = grid.cellOf(a);
     const goal = grid.cellOf(b);
     if (cost(start) === Infinity || cost(goal) === Infinity || grid.area[start] !== grid.area[goal]) return null;
@@ -447,6 +487,40 @@ function route(grid, a, b, onCell) {
     const cells = [goal];
     while (cells.at(-1) !== start) cells.push(from[cells.at(-1)]);
     return cells.reverse();
+}
+
+/** Highway costs: terrain costs raised to HIGHWAY_TERRAIN, plus the meander (once per grid). */
+function highwayCosts(grid) {
+    if (grid.highway) return grid.highway;
+    const meander = meanderField(grid);
+    grid.highway = grid.cost.map((c, k) => (c === Infinity ? Infinity : c ** HIGHWAY_TERRAIN * (1 + MEANDER * meander[k])));
+    return grid.highway;
+}
+
+/**
+ * A smooth seeded field over the grid, 0 to 1 (value noise: random values
+ * every MEANDER_WAVE cells, blended between), computed once per grid.
+ */
+function meanderField(grid) {
+    if (grid.meander) return grid.meander;
+    const { nx, ny } = grid;
+    const rng = createRng(`${grid.seed}:meander`);
+    const [lx, ly] = [Math.ceil(nx / MEANDER_WAVE) + 2, Math.ceil(ny / MEANDER_WAVE) + 2];
+    const knots = Float32Array.from({ length: lx * ly }, () => rng.next());
+    const field = new Float32Array(nx * ny);
+    const ease = (t) => t * t * (3 - 2 * t);
+    for (let y = 0; y < ny; y++)
+        for (let x = 0; x < nx; x++) {
+            const [u, v] = [x / MEANDER_WAVE, y / MEANDER_WAVE];
+            const [i, j] = [Math.floor(u), Math.floor(v)];
+            const [fu, fv] = [ease(u - i), ease(v - j)];
+            const k = (ii, jj) => knots[jj * lx + ii];
+            const top = k(i, j) * (1 - fu) + k(i + 1, j) * fu;
+            const bottom = k(i, j + 1) * (1 - fu) + k(i + 1, j + 1) * fu;
+            field[y * nx + x] = top * (1 - fv) + bottom * fv;
+        }
+    grid.meander = field;
+    return field;
 }
 
 /** A stretch of route as a polyline: its exact ends, and every other cell centre between. */
