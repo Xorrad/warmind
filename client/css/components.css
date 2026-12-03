@@ -94,7 +94,8 @@
     min-width: 200px;
     max-width: min(320px, calc(100% - 24px));
     max-height: calc(100% - 120px);
-    overflow-y: auto;
+    /* (scrolls down when long, never sideways: its content wraps) */
+    overflow: hidden auto;
     padding: 12px 14px;
     background: var(--surface);
     border: 2px solid var(--border);
