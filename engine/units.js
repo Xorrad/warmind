@@ -210,10 +210,12 @@ export function refreshMoves(campaign, which = () => true) {
 }
 
 /**
- * Stack unit `otherId` onto unit `unitId`: it joins the first one's group,
- * or the two make a new group, with the first one's id and number. The
- * stacked units are kept as they are, to be split back later. The group
- * keeps the moves already used by either (stacking cannot give moves back).
+ * Stack unit `otherId` onto unit `unitId`: a battalion joins the first
+ * one's group; otherwise (two groups, or onto a battalion) the two make a
+ * new group, with the first one's id and number. The stacked units are kept
+ * as they are, so a split gives them back: two brigades stacked split into
+ * the two brigades. The group keeps the moves already used by either
+ * (stacking cannot give moves back).
  * @param {Campaign} campaign
  * @param {number} unitId
  * @param {number} otherId
@@ -225,7 +227,7 @@ export function stackUnits(campaign, unitId, otherId) {
     const movesUsed = Math.max(a.movesUsed ?? 0, b.movesUsed ?? 0);
     const group = regroup(
         withMoves(
-            a.members
+            a.members && !b.members
                 ? { ...a, members: [...a.members, b] }
                 : { id: a.id, number: a.number, faction: a.faction, province: a.province, members: [a, b] },
             movesUsed,
