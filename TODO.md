@@ -50,15 +50,15 @@
   - [x] Compass and ruler.
   - [ ] Change action buttons to medal pins and move them to bottom-center of the map.
   - [x] Fictional longitude and latitude.
-  - [ ] Necesserarily only one city/village per province.
-  - [ ] transparent inside second-tier road.
-  - [ ] large cities are represented by black hollow circle (no star), faction capital cities are rep by an hollow black star.
-  - [ ] Large cities name are in uppercase bold no italic, whereas smaller cities are capitalized and italic.
+  - [x] Necesserarily only one city/village per province.
+  - [x] transparent inside second-tier road.
+  - [x] large cities are represented by black hollow circle (no star), faction capital cities are rep by an hollow black star.
+  - [x] Large cities name are in uppercase bold no italic, whereas smaller cities are capitalized and italic.
   - [ ] Make outside foreign provinces into several countries just for visual => no inner provinces borders, only national borders shown.
   - [ ] Add fictionnal cities to neighbouring foreign provinces, and extend the road network to connect with those.
-  - [ ] remove blur glowing effect from impassable mountain ranges icons.
-  - [ ] custom hovering tooltip (province name, city, troops count...)
-  - [ ] Add small jitter to roads, without changing the overall direction.
-  - [ ] toggle to show terrain view (forest, mountains, hills, waves etc... icons).
-  - [ ] Make rivers follow provinces borders (or resp.), so that rivers without a road cannot be crossed (or require twice more movement points).
+  - [x] remove blur glowing effect from impassable mountain ranges icons.
+  - [x] custom hovering tooltip (province name, city, troops count...)
+  - [x] Add small jitter to roads, without changing the overall direction.
+  - [x] toggle to show terrain view (forest, mountains, hills, waves etc... icons).
+  - [x] Make rivers follow provinces borders (or resp.), so that rivers without a road cannot be crossed (or require twice more movement points).
   - [ ] 
