@@ -181,3 +181,19 @@ export function strengthenUnit(unit) {
 export function unitsIn(campaign, provinceId) {
     return campaign.units.filter((u) => u.province === provinceId);
 }
+
+/**
+ * A unit's echelon by its size in battalions, with its NATO mark (drawn
+ * above the unit's symbol on the map): a battalion (II), a regiment (III),
+ * a brigade (X), a division (XX), a corps (XXX), an army (XXXX).
+ * @param {number} size Battalions.
+ * @returns {{ mark: string, name: string }}
+ */
+export function echelonOf(size) {
+    if (size <= 1) return { mark: 'II', name: 'battalion' };
+    if (size <= 3) return { mark: 'III', name: 'regiment' };
+    if (size <= 5) return { mark: 'X', name: 'brigade' };
+    if (size <= 8) return { mark: 'XX', name: 'division' };
+    if (size <= 11) return { mark: 'XXX', name: 'corps' };
+    return { mark: 'XXXX', name: 'army' };
+}
