@@ -16,7 +16,7 @@
 import { AI, POINTS, TERRAINS } from './config.js';
 import { validateAction, applyAction, attackTargets, possibleAttackers, moveCost } from './actions.js';
 import { battleForces, winChance } from './combat.js';
-import { ownerOf, refreshMoves } from './units.js';
+import { ownerOf, refreshMoves, battalionCount } from './units.js';
 
 /** Provinces a faction owns. */
 function ownedProvinces(campaign, map, faction) {
@@ -94,8 +94,8 @@ function chooseAction(campaign, map, faction, balance) {
     if (weak && affordable({ type: 'strengthen', unitId: weak.id })) return { type: 'strengthen', unitId: weak.id };
 
     for (const a of units) {
-        const b = units.find((o) => o.id !== a.id && o.province === a.province && a.size + o.size <= AI.mergeUpTo);
-        if (b && affordable({ type: 'merge', unitId: a.id, otherId: b.id })) return { type: 'merge', unitId: a.id, otherId: b.id };
+        const b = units.find((o) => o.id !== a.id && o.province === a.province && battalionCount(a) + battalionCount(o) <= AI.stackUpTo);
+        if (b && affordable({ type: 'stack', unitId: a.id, otherId: b.id })) return { type: 'stack', unitId: a.id, otherId: b.id };
     }
 
     for (const u of units) {

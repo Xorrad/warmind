@@ -8,15 +8,16 @@
  */
 
 import { COMBAT, TERRAINS, UNITS } from './config.js';
-import { ownerOf } from './units.js';
+import { ownerOf, battalionsOf, battalionCount, eachBattalion } from './units.js';
 
 /**
- * Fighting power of a unit with a terrain modifier.
+ * Fighting power of a unit with a terrain modifier: the sum of its
+ * battalions' (each by its strength and motivation).
  * @param {import('./units.js').Unit} unit
  * @param {number} modifier
  */
 export function unitPower(unit, modifier = 1) {
-    return unit.size * (unit.strength / UNITS.maxStrength) * (0.5 + unit.motivation) * modifier;
+    return battalionsOf(unit).reduce((sum, b) => sum + (b.strength / UNITS.maxStrength) * (0.5 + b.motivation) * modifier, 0);
 }
 
 /** A terrain modifier softened by COMBAT.terrainWeight. */
@@ -77,16 +78,26 @@ export function winChance(attackPower, defensePower) {
 
 const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
 
-/** Apply battle losses to a unit; returns the unit, or null if destroyed. */
+/**
+ * Apply battle losses to a unit: every battalion loses strength and gains
+ * or loses motivation; a share of its battalions (the weakest) is lost, and
+ * so is any left too weak. Returns the unit, or null if destroyed.
+ */
 function takeLosses(unit, { strength, sizeShare, motivation }) {
-    const size = unit.size - Math.round(unit.size * clamp(sizeShare, 0, COMBAT.maxSizeLoss));
-    const after = {
-        ...unit,
-        size,
-        strength: Math.max(0, Math.round(unit.strength - strength)),
-        motivation: Math.round(clamp(unit.motivation + motivation, 0, 1) * 100) / 100,
-    };
-    return after.size < 1 || after.strength < COMBAT.minStrength ? null : after;
+    const lost = new Set(
+        battalionsOf(unit)
+            .sort((a, b) => a.strength - b.strength)
+            .slice(0, Math.round(battalionCount(unit) * clamp(sizeShare, 0, COMBAT.maxSizeLoss))),
+    );
+    return eachBattalion(unit, (b) => {
+        if (lost.has(b)) return null;
+        const after = {
+            ...b,
+            strength: Math.max(0, Math.round(b.strength - strength)),
+            motivation: Math.round(clamp(b.motivation + motivation, 0, 1) * 100) / 100,
+        };
+        return after.strength < COMBAT.minStrength ? null : after;
+    });
 }
 
 /**

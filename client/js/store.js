@@ -11,6 +11,7 @@
  */
 
 import { generateDemoData } from '/engine/demo.js';
+import { upgradeCampaign } from '/engine/units.js';
 import { session, prefix } from './session.js';
 import { now } from './clock.js';
 import { loadSave, putSave } from './api.js';
@@ -47,7 +48,11 @@ function normalize(data) {
     const tasks = Array.isArray(data?.tasks) ? data.tasks.map(({ priority: _priority, ...task }) => task) : [];
     const ledger = data?.ledger && typeof data.ledger.balance === 'number' ? data.ledger : { balance: 0, settledThrough: null };
     // Units of the current map, or null: app.js deploys new ones when needed
-    const campaign = data?.campaign && Array.isArray(data.campaign.units) && typeof data.campaign.seed === 'string' ? data.campaign : null;
+    // (units saved with a size become groups of as many battalions)
+    const campaign =
+        data?.campaign && Array.isArray(data.campaign.units) && typeof data.campaign.seed === 'string'
+            ? upgradeCampaign(data.campaign)
+            : null;
     return { tasks, ledger, campaign };
 }
 

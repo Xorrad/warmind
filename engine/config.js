@@ -104,13 +104,22 @@ export const TASKS = {
  * borders first. A unit can move or attack movesPerDay times a day.
  */
 export const UNITS = {
-    maxSize: 12,
+    /** Most battalions in a group. */
+    maxBattalions: 12,
     movesPerDay: 1,
-    minSplitSize: 2,
     maxStrength: 100,
     strengthenAmount: 25,
-    start: { capitalSize: 3, size: 2, strength: 70, motivation: 0.5 },
+    start: { capitalBattalions: 3, battalions: 2, strength: 70, motivation: 0.5 },
     provincesPerUnit: 8,
+    /** Echelons by the battalions a unit holds (up to `upTo`), with their NATO marks. */
+    echelons: [
+        { upTo: 1, mark: 'II', name: 'Battalion' },
+        { upTo: 2, mark: 'III', name: 'Regiment' },
+        { upTo: 4, mark: 'X', name: 'Brigade' },
+        { upTo: 6, mark: 'XX', name: 'Division' },
+        { upTo: 9, mark: 'XXX', name: 'Corps' },
+        { upTo: Infinity, mark: 'XXXX', name: 'Army' },
+    ],
 };
 
 /**
@@ -126,7 +135,7 @@ export const ACTION_COSTS = {
     attack: 3,
     attackExtraUnit: 1,
     strengthen: 2,
-    merge: 1,
+    stack: 1,
     split: 1,
     relocate: 4,
     ceasefire: 5,
@@ -167,14 +176,14 @@ export const COMBAT = {
  * action points (POINTS values; savings capped at maxSavingsDays of income)
  * and spends them greedily: attacks with at least minOdds chance of
  * victory first, then resupplies front units under strengthenBelow,
- * merges small units, and moves rear units towards the front.
+ * stacks small units into groups, and moves rear units towards the front.
  */
 export const AI = {
     incomeFactor: 1,
     maxSavingsDays: 3,
     minOdds: 0.6,
     strengthenBelow: 60,
-    mergeUpTo: 6,
+    stackUpTo: 6,
     maxActions: 12,
 };
 

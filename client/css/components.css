@@ -874,9 +874,7 @@
     filter: drop-shadow(0 1px 2px rgba(var(--shadow), 0.45));
 }
 
-/* NATO symbol: the infantry cross in the frame, the echelon above it, and
-   the battalions in the middle (outlined in the faction's colour, set by
-   map.js, so the cross does not hide them) */
+/* NATO symbol: the infantry cross in the frame, the echelon above it */
 .unit-cross {
     stroke: var(--ink);
     stroke-width: 1.2;
@@ -897,17 +895,6 @@
     pointer-events: none;
 }
 
-.unit-size {
-    fill: var(--paper-light);
-    font-size: 9.5px;
-    font-weight: 800;
-    text-anchor: middle;
-    paint-order: stroke;
-    stroke-width: 3px;
-    stroke-linejoin: round;
-    pointer-events: none;
-}
-
 .unit-bar-bg {
     fill: var(--paper-light);
     stroke: var(--ink);
@@ -920,10 +907,6 @@
 
 .unit.spent .unit-box {
     filter: saturate(0.45) brightness(0.9) drop-shadow(0 1px 2px rgba(var(--shadow), 0.45));
-}
-
-.unit.spent .unit-size {
-    opacity: 0.75;
 }
 
 .unit:hover .unit-box {
@@ -2091,11 +2074,6 @@ input[type='radio'] {
 .unit-box {
     stroke: var(--ink);
     stroke-width: 1.5;
-}
-
-.unit-size {
-    font-family: var(--font-display);
-    font-weight: 700;
 }
 
 /* ---------- Action bar ---------- */

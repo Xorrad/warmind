@@ -19,7 +19,7 @@
 
 import { TERRAINS, UNITS, ACTION_COSTS } from '/engine/config.js';
 import { validateAction, applyAction, moveTargets, attackTargets, attackCost, attackCostFor, possibleAttackers } from '/engine/actions.js';
-import { unitsIn, movesLeft } from '/engine/units.js';
+import { unitsIn, movesLeft, battalionCount, echelonOf } from '/engine/units.js';
 import { battleForces, winChance } from '/engine/combat.js';
 import { renderActionBar } from './ui/actions.js';
 import { h } from './ui/dom.js';
@@ -60,7 +60,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
     /**
      * Selected unit ids (the first one is the "primary": its province is
      * shown in the info card), and what the highlights show: 'orders' (moves
-     * and attacks), 'move', 'attack', or 'merge' (pick the other unit).
+     * and attacks), 'move', 'attack', or 'stack' (pick the other unit).
      * Several units can only be selected when they are all the player's.
      * @type {number[]}
      */
@@ -148,28 +148,28 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             ? { ok: false, reason: units.length > 1 ? 'The selected units are fully equipped.' : 'The unit is already fully equipped.' }
             : { ok: strengthenCost <= balance, cost: String(strengthenCost), reason: `Needs ${strengthenCost} AP, you have ${balance}.` };
 
-        let merge;
+        let stack;
         if (units.length > 1) {
             const together = units.filter((u) => u.province === primary.province);
-            const size = together.reduce((s, u) => s + u.size, 0);
-            const cost = (together.length - 1) * ACTION_COSTS.merge;
-            merge =
+            const count = together.reduce((n, u) => n + battalionCount(u), 0);
+            const cost = (together.length - 1) * ACTION_COSTS.stack;
+            stack =
                 together.length < 2
-                    ? { ok: false, reason: `Select units standing in ${map.provinces[primary.province].name} to merge them.` }
-                    : size > UNITS.maxSize
-                      ? { ok: false, reason: `Together they would exceed ${UNITS.maxSize} battalions.` }
+                    ? { ok: false, reason: `Select units standing in ${map.provinces[primary.province].name} to stack them.` }
+                    : count > UNITS.maxBattalions
+                      ? { ok: false, reason: `A group cannot hold more than ${UNITS.maxBattalions} battalions.` }
                       : { ok: cost <= balance, cost: String(cost), reason: `Needs ${cost} AP, you have ${balance}.` };
         } else {
             const others = unitsIn(c, primary.province).filter((u) => u.id !== primary.id && u.faction === primary.faction);
-            const checks = others.map((o) => check({ type: 'merge', unitId: primary.id, otherId: o.id }));
-            merge = others.length
+            const checks = others.map((o) => check({ type: 'stack', unitId: primary.id, otherId: o.id }));
+            stack = others.length
                 ? (checks.find((m) => m.ok) ?? checks[0])
                 : { ok: false, reason: 'No other unit of yours in this province.' };
         }
 
         const split =
             units.length > 1 ? { ok: false, reason: 'Select a single unit to split it.' } : check({ type: 'split', unitId: primary.id });
-        return { move, attack, strengthen, merge, split };
+        return { move, attack, strengthen, stack, split };
     }
 
     /**
@@ -270,15 +270,15 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                 break;
             }
             case 'split':
-                runAll([{ type, unitId: primary.id }], () => `${primary.name} split in two`);
+                runAll([{ type, unitId: primary.id }], () => `${primary.name} split into ${primary.members.map((m) => m.name).join(', ')}`);
                 break;
-            case 'merge': {
+            case 'stack': {
                 if (units.length > 1) {
                     const others = units.filter((u) => u !== primary && u.province === primary.province);
                     if (
                         runAll(
                             others.map((o) => ({ type, unitId: primary.id, otherId: o.id })),
-                            (n) => `${n} unit${n > 1 ? 's' : ''} merged into ${primary.name}`,
+                            (n) => `${n} unit${n > 1 ? 's' : ''} stacked with ${primary.name}`,
                         )
                     ) {
                         selection = [primary.id];
@@ -288,11 +288,11 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                 }
                 const others = unitsIn(campaign(), primary.province).filter((u) => u.id !== primary.id && u.faction === primary.faction);
                 if (others.length === 1) {
-                    runAll([{ type, unitId: primary.id, otherId: others[0].id }], () => `${others[0].name} merged into ${primary.name}`);
+                    runAll([{ type, unitId: primary.id, otherId: others[0].id }], () => `${others[0].name} stacked with ${primary.name}`);
                     mode = 'orders';
                 } else {
-                    mode = mode === 'merge' ? 'orders' : 'merge';
-                    if (mode === 'merge') say(`Click the unit to merge into ${primary.name}.`);
+                    mode = mode === 'stack' ? 'orders' : 'stack';
+                    if (mode === 'stack') say(`Click the unit to stack with ${primary.name}.`);
                 }
                 break;
             }
@@ -314,9 +314,9 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         if (!unit) return;
         const own = ownSelection();
 
-        // Second step of a merge: the clicked unit joins the primary one
-        if (mode === 'merge' && own.length && id !== own[0].id) {
-            if (runAll([{ type: 'merge', unitId: own[0].id, otherId: id }], () => `${unit.name} merged into ${own[0].name}`))
+        // Second step of a stack: the clicked unit joins the primary one
+        if (mode === 'stack' && own.length && id !== own[0].id) {
+            if (runAll([{ type: 'stack', unitId: own[0].id, otherId: id }], () => `${unit.name} stacked with ${own[0].name}`))
                 mode = 'orders';
             refresh();
             return;
@@ -408,7 +408,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
 
     /** Escape: leave a narrowed mode, then drop the selection, then the province. */
     function clear() {
-        if (mode === 'merge' || mode === 'move' || mode === 'attack') mode = 'orders';
+        if (mode === 'stack' || mode === 'move' || mode === 'attack') mode = 'orders';
         else if (selection.length) {
             selection = [];
             mode = null;
@@ -432,7 +432,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         const own = units.length > 0 && units.every(isOwn);
 
         const candidates =
-            mode === 'merge' && primary
+            mode === 'stack' && primary
                 ? unitsIn(c, primary.province)
                       .filter((u) => u.id !== primary.id && u.faction === primary.faction)
                       .map((u) => u.id)
@@ -463,7 +463,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             orders: 'Dashed: move there. Red: attack. Shift+click to add units, ctrl+click to remove.',
             move: 'Click a dashed province to move there.',
             attack: 'Click a red province to attack it.',
-            merge: 'Click the unit to merge with.',
+            stack: 'Click the unit to stack with.',
         };
         renderActionBar(
             actionBar,
@@ -527,7 +527,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                                     },
                                     swatch(map.factions[u.faction].color),
                                     h('span', { class: 'unit-name' }, u.name),
-                                    h('span', { class: 'unit-stats' }, `${u.size} bn`),
+                                    h('span', { class: 'unit-stats', title: echelonOf(u).name }, echelonOf(u).mark),
                                 ),
                                 u.id === primary?.id && unitDetails(u),
                             );
@@ -559,8 +559,10 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             { class: 'unit-details' },
             h('dt', {}, 'Faction'),
             h('dd', {}, getMap().factions[u.faction].name),
-            h('dt', {}, 'Size'),
-            h('dd', {}, `${u.size} / ${UNITS.maxSize} battalions`),
+            h('dt', {}, 'Echelon'),
+            h('dd', {}, `${echelonOf(u).name} (${echelonOf(u).mark}): ${battalionCount(u)} battalion${battalionCount(u) > 1 ? 's' : ''}`),
+            u.members && h('dt', {}, 'Stacked'),
+            u.members && h('dd', {}, u.members.map((m) => `${m.name} (${m.strength}%)`).join(', ')),
             h('dt', {}, 'Strength'),
             h('dd', {}, bar(u.strength, UNITS.maxStrength, 'Strength'), ` ${u.strength}%`),
             h('dt', {}, 'Motivation'),
