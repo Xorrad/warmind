@@ -1060,9 +1060,10 @@ function inPolygon([x, y], poly) {
 }
 
 /**
- * Names of the larger seas, in spaced italic capitals, written on water
- * only (never over land), at the largest size that fits, on one line or a
- * line per word, at the clearest spot of the sea within the map.
+ * Names of the larger seas, in spaced italic capitals, level, written on
+ * water only (never over land), at the largest size that fits, on one
+ * line or a line per word, as near the middle of the whole sea (as far as
+ * the map shows it) as it fits.
  */
 function seaNames(map, foreignSeas = []) {
     const layer = el('g', { class: 'sea-names' });
@@ -1138,11 +1139,10 @@ function seaNames(map, foreignSeas = []) {
         const [i, j] = [Math.floor(x / CELL), Math.floor(y / CELL)];
         return i >= 0 && j >= 0 && i < nx && j < ny && wet[j * nx + i] === 1;
     };
-    /** Whether a box (centred on x, y, turned by `angle`) lies on water only: sampled every 3 units. */
-    const onWater = (x, y, w, h, angle = 0) => {
-        const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    /** Whether a box (centred on x, y) lies on water only: sampled every 3 units. */
+    const onWater = (x, y, w, h) => {
         for (let u = -w / 2; u <= w / 2 + 0.01; u += Math.min(3, w / 2))
-            for (let v = -h / 2; v <= h / 2 + 0.01; v += Math.min(3, h / 2)) if (!isWet(x + u * c - v * s, y + u * s + v * c)) return false;
+            for (let v = -h / 2; v <= h / 2 + 0.01; v += Math.min(3, h / 2)) if (!isWet(x + u, y + v)) return false;
         return true;
     };
 
@@ -1152,40 +1152,42 @@ function seaNames(map, foreignSeas = []) {
         const areas = own.map((p) => areaOf(p.polygon));
         if (areas.reduce((a, b) => a + b, 0) < 9000) continue;
         const name = own[areas.indexOf(Math.max(...areas))].name.toUpperCase();
-        // Spots on this body of water, the clearest (the most central) first
+        // This body of water within the map (every third cell each way):
+        // its middle, and the spots a name may be centred on, away from the
+        // map's edges, where the sheet fades
         const spots = [];
+        let [sx, sy, count] = [0, 0, 0];
         for (let k = 0; k < nx * ny; k += 1) {
-            if (!wet[k] || clear[k] < 3) continue;
+            if (!wet[k] || (Math.floor(k / nx) % 3) + (k % 3) !== 0) continue;
             const [x, y] = [((k % nx) + 0.5) * CELL, (Math.floor(k / nx) + 0.5) * CELL];
-            if ((Math.floor(k / nx) % 3) + (k % 3) !== 0) continue; // (every third cell each way)
-            // (in the middle of this body of water, away from the map's
-            // edges, where the sheet fades)
+            if (!body.some((w) => inPolygon([x, y], w.polygon))) continue;
+            [sx, sy, count] = [sx + x, sy + y, count + 1];
+            if (clear[k] < 3) continue;
             if (x < SEA_NAME.margin || y < SEA_NAME.margin || x > map.width - SEA_NAME.margin || y > map.height - SEA_NAME.margin) continue;
-            if (body.some((w) => inPolygon([x, y], w.polygon))) spots.push({ x, y, clear: clear[k] });
+            spots.push({ x, y, clear: clear[k] });
         }
-        spots.sort((a, b) => b.clear - a.clear);
-        // The largest that fits: on one line or a line per word, level or
-        // turned (as little as will do: along a long gulf, say)
+        if (!count) continue;
+        // The nearest to the middle of the whole sea first
+        const [mx, my] = [sx / count, sy / count];
+        spots.sort((a, b) => Math.hypot(a.x - mx, a.y - my) - Math.hypot(b.x - mx, b.y - my));
+        // The largest that fits on water, on one line or a line per word,
+        // as near the middle as it fits
         const words = name.split(' ');
         const layouts = words.length > 1 ? [[name], words] : [[name]];
-        const near = spots.slice(0, 80);
         let found = null;
         for (let size = SEA_NAME.max; size >= SEA_NAME.min && !found; size -= 1)
-            for (const angle of SEA_NAME.angles) {
-                for (const lines of layouts) {
-                    // (width: the letters with their spacing, but none after the last)
-                    const w = (Math.max(...lines.map((l) => l.length)) * SEA_NAME.letter - SEA_NAME.spacing) * size;
-                    const h = lines.length * size * SEA_NAME.line;
-                    const spot = near.find((sp) => sp.clear * CELL * 2 >= Math.min(w, h) && onWater(sp.x, sp.y, w + 4, h + 4, angle));
-                    if (spot) {
-                        found = { spot, size, lines, angle };
-                        break;
-                    }
+            for (const lines of layouts) {
+                // (width: the letters with their spacing, but none after the last)
+                const w = (Math.max(...lines.map((l) => l.length)) * SEA_NAME.letter - SEA_NAME.spacing) * size;
+                const h = lines.length * size * SEA_NAME.line;
+                const spot = spots.find((sp) => sp.clear * CELL * 2 >= Math.min(w, h) && onWater(sp.x, sp.y, w + 4, h + 4));
+                if (spot) {
+                    found = { spot, size, lines };
+                    break;
                 }
-                if (found) break;
             }
         if (!found) continue;
-        const { spot, size, lines, angle } = found;
+        const { spot, size, lines } = found;
         // Centred on the spot: the letter spacing also follows the last
         // letter, so the text is moved right by half of it; the lines are
         // centred around the spot (0.35 size: from the middle of capitals
@@ -1193,7 +1195,6 @@ function seaNames(map, foreignSeas = []) {
         const [x, y] = [spot.x.toFixed(1), spot.y.toFixed(1)];
         const shift = ((SEA_NAME.spacing / 2) * size).toFixed(1);
         const label = el('text', { class: 'sea-name', x, y, 'font-size': size });
-        if (angle) label.setAttribute('transform', `rotate(${((angle * 180) / Math.PI).toFixed(1)} ${x} ${y})`);
         lines.forEach((line, i) => {
             const t = el('tspan', {
                 x: (spot.x + Number(shift)).toFixed(1),
@@ -1211,7 +1212,7 @@ function seaNames(map, foreignSeas = []) {
  * Sea names: font sizes tried (map units), and how far from the map's
  * edges they stay; per unit of size, the width of
  * a letter with its spacing, the spacing alone (.sea-name letter-spacing)
- * and the height of a line; angles tried, level first.
+ * and the height of a line.
  */
 const SEA_NAME = {
     max: 16,
@@ -1220,7 +1221,6 @@ const SEA_NAME = {
     letter: 1.15,
     spacing: 0.5,
     line: 1.35,
-    angles: [0, 15, -15, 30, -30, 45, -45, 60, -60, 90].map((d) => (d * Math.PI) / 180),
 };
 
 /**
