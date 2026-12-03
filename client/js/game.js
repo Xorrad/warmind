@@ -274,11 +274,12 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                 break;
             case 'stack': {
                 if (units.length > 1) {
+                    // One group of them all
                     const others = units.filter((u) => u !== primary && u.province === primary.province);
                     if (
                         runAll(
-                            others.map((o) => ({ type, unitId: primary.id, otherId: o.id })),
-                            (n) => `${n} unit${n > 1 ? 's' : ''} stacked with ${primary.name}`,
+                            [{ type, unitId: primary.id, otherIds: others.map((o) => o.id) }],
+                            () => `${others.length} unit${others.length > 1 ? 's' : ''} stacked with ${primary.name}`,
                         )
                     ) {
                         selection = [primary.id];

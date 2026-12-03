@@ -49,7 +49,7 @@ export function canMove(map, fromId, toId) {
 /**
  * @typedef {{ type: 'move', unitId: number, to: number }
  *   | { type: 'strengthen', unitId: number }
- *   | { type: 'stack', unitId: number, otherId: number }
+ *   | { type: 'stack', unitId: number, otherIds: number[] }  (or one `otherId`)
  *   | { type: 'split', unitId: number }
  *   | { type: 'attack', unitIds: number[], to: number }} Action
  *
@@ -159,13 +159,16 @@ export function validateAction(campaign, map, { faction, balance }, action) {
             cost = ACTION_COSTS.strengthen;
             break;
         case 'stack': {
-            const other = campaign.units.find((u) => u.id === action.otherId);
-            if (!other || other.id === unit.id) return { ok: false, reason: 'Pick another unit to stack with.' };
-            if (other.faction !== faction) return { ok: false, reason: 'Only your own units can be stacked.' };
-            if (other.province !== unit.province) return { ok: false, reason: 'Both units must stand in the same province.' };
-            if (battalionCount(unit) + battalionCount(other) > UNITS.maxBattalions)
+            const ids = stackedOf(action);
+            const others = ids.map((id) => campaign.units.find((u) => u.id === id));
+            if (!ids.length || new Set(ids).size !== ids.length || others.some((o) => !o || o.id === unit.id))
+                return { ok: false, reason: 'Pick other units to stack with.' };
+            if (others.some((o) => o.faction !== faction)) return { ok: false, reason: 'Only your own units can be stacked.' };
+            if (others.some((o) => o.province !== unit.province))
+                return { ok: false, reason: 'The units must stand in the same province.' };
+            if (others.reduce((n, o) => n + battalionCount(o), battalionCount(unit)) > UNITS.maxBattalions)
                 return { ok: false, reason: `A group cannot hold more than ${UNITS.maxBattalions} battalions.` };
-            cost = ACTION_COSTS.stack;
+            cost = ACTION_COSTS.stack * others.length;
             break;
         }
         case 'split':
@@ -178,6 +181,9 @@ export function validateAction(campaign, map, { faction, balance }, action) {
     if (cost > balance) return { ok: false, cost, reason: `Needs ${cost} AP, you have ${balance}.` };
     return { ok: true, cost };
 }
+
+/** The units a stack action stacks with its unit. */
+const stackedOf = (action) => [].concat(action.otherIds ?? action.otherId ?? []);
 
 /**
  * Apply a validated action. Does not touch action points: the caller
@@ -197,7 +203,7 @@ export function applyAction(campaign, action, map) {
         case 'strengthen':
             return { ...campaign, units: replace(strengthenUnit(unit)) };
         case 'stack':
-            return stackUnits(campaign, unit.id, action.otherId);
+            return stackUnits(campaign, unit.id, stackedOf(action));
         case 'attack': {
             // Rolls seeded by the map and the battle number: replayable
             const rng = createRng(`${campaign.seed}:battle:${campaign.battles ?? 0}`);

@@ -114,22 +114,33 @@ describe('unit operations', () => {
         c = stackUnits(c, 3, 4); // a second group: "3rd Regiment"
         c = stackUnits(c, 1, 3); // the groups together: "1st Brigade"
         expect(c.units.map((u) => u.name)).toEqual(['1st Brigade', '5th Battalion']);
-        c = stackUnits(c, 1, 5); // a battalion joins the group
+        c = stackUnits(c, 1, 5);
         expect(c.units[0].name).toBe('1st Division');
+        // Each split undoes one stack
         const split = splitUnit(c, 1);
-        expect(split.units.map((u) => u.name)).toEqual(['1st Regiment', '3rd Regiment', '5th Battalion']);
-        expect(splitUnit(split, 1).units.map((u) => u.name)).toEqual(['1st Battalion', '2nd Battalion', '3rd Regiment', '5th Battalion']);
+        expect(split.units.map((u) => u.name)).toEqual(['1st Brigade', '5th Battalion']);
+        const again = splitUnit(split, 1);
+        expect(again.units.map((u) => u.name)).toEqual(['1st Regiment', '3rd Regiment', '5th Battalion']);
+        expect(splitUnit(again, 1).units.map((u) => u.name)).toEqual(['1st Battalion', '2nd Battalion', '3rd Regiment', '5th Battalion']);
+    });
+
+    it('stacks several units at once into one group of them all', () => {
+        const c = stackUnits(battalions(3), 1, [2, 3]);
+        expect(c.units.map((u) => [u.name, u.members.length])).toEqual([['1st Brigade', 3]]);
+        expect(splitUnit(c, 1).units).toEqual(battalions(3).units);
+    });
+
+    it('remembers a group stacked with a battalion, and splits back into them', () => {
+        const c = stackUnits(battalions(4), 1, [2, 3]);
+        const [brigade, battalion] = c.units;
+        const both = stackUnits(c, 1, 4);
+        expect(both.units[0].name).toBe('1st Brigade');
+        expect(splitUnit(both, 1).units).toEqual([brigade, battalion]);
     });
 
     it('splits two stacked brigades back into the two brigades', () => {
         let c = battalions(6);
-        for (const [a, b] of [
-            [1, 2],
-            [1, 3],
-            [4, 5],
-            [4, 6],
-        ])
-            c = stackUnits(c, a, b);
+        c = stackUnits(stackUnits(c, 1, [2, 3]), 4, [5, 6]);
         expect(c.units.map((u) => u.name)).toEqual(['1st Brigade', '4th Brigade']);
         const [first, second] = c.units;
         const both = stackUnits(c, 1, 4);
