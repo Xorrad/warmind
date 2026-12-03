@@ -235,3 +235,22 @@ describe('daily moves', () => {
         expect(movesLeft(merged)).toBe(0);
     });
 });
+
+describe('echelons', () => {
+    it('name a unit by its size, with its NATO mark', async () => {
+        const { echelonOf } = await import('../engine/units.js');
+        expect([1, 2, 3, 4, 5, 6, 8, 9, 11, 12].map((n) => echelonOf(n).mark)).toEqual([
+            'II',
+            'III',
+            'III',
+            'X',
+            'X',
+            'XX',
+            'XX',
+            'XXX',
+            'XXX',
+            'XXXX',
+        ]);
+        expect(echelonOf(6).name).toBe('division');
+    });
+});
