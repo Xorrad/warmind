@@ -236,3 +236,31 @@ describe('seas', () => {
         expect(provinces.filter(isSea)).toHaveLength(0);
     });
 });
+
+describe('generateMap version 2 (irregular country)', () => {
+    const v1 = generateMap({ seed: 'outline' });
+    const v2 = generateMap({ seed: 'outline', version: 2 });
+
+    it('keeps version 1 by default, so saved campaigns keep their map', () => {
+        expect(v1.version).toBe(1);
+        expect(generateMap({ seed: 'outline', version: 1 })).toEqual(v1);
+        expect(v2.version).toBe(2);
+    });
+
+    it('has about as many land provinces as version 1, all reachable', () => {
+        const land = (m) => m.provinces.filter((p) => p.owner >= 0);
+        expect(land(v2).length).toBeGreaterThan(land(v1).length * 0.85);
+        expect(land(v2).length).toBeLessThan(land(v1).length * 1.15);
+        const ids = new Set(land(v2).map((p) => p.id));
+        const seen = new Set([land(v2)[0].id]);
+        const queue = [land(v2)[0].id];
+        while (queue.length)
+            for (const n of v2.provinces[queue.shift()].neighbours) if (!seen.has(n) && ids.has(n)) seen.add(n) && queue.push(n);
+        expect(seen.size).toBe(ids.size);
+    });
+
+    it('has no cell of the outside among its provinces or neighbours', () => {
+        expect(v2.provinces.some((p) => p.terrain === 'outside')).toBe(false);
+        for (const p of v2.provinces) for (const n of p.neighbours) expect(v2.provinces[n]).toBeDefined();
+    });
+});

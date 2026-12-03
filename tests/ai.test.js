@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { generateMap } from '../engine/mapgen.js';
 import { deployUnits, ownerOf } from '../engine/units.js';
+import { formation } from './helpers/units.js';
 import { playFaction, playDay, playDays, aiIncome } from '../engine/ai.js';
 import { AI, POINTS, TERRAINS } from '../engine/config.js';
 
@@ -30,7 +31,8 @@ function border() {
     throw new Error('no border');
 }
 
-const unit = (fields) => ({ id: 1, name: 'Unit', faction: enemy.id, province: 0, size: 2, strength: 70, motivation: 0.5, ...fields });
+const unit = (fields) =>
+    formation({ id: 1, name: 'Unit', faction: enemy.id, province: 0, size: 2, strength: 70, motivation: 0.5, ...fields });
 
 describe('aiIncome', () => {
     it('follows the player formula for its province count', () => {
@@ -87,7 +89,8 @@ describe('playFaction', () => {
         const front = (id) =>
             map.provinces[id].neighbours.some((n) => TERRAINS[map.provinces[n].terrain].passable && map.provinces[n].owner !== enemy.id);
         const inner = map.provinces.find((p) => p.owner === enemy.id && TERRAINS[p.terrain].passable && !front(p.id));
-        const c = only([unit({ id: 1, province: inner.id })], 1);
+        // (enough for a step across a river without a bridge, if it must)
+        const c = only([unit({ id: 1, province: inner.id })], 2);
         const { campaign, actions } = playFaction(c, map, enemy.id);
         expect(actions).toHaveLength(1);
         expect(actions[0]).toMatchObject({ type: 'move', unitId: 1 });

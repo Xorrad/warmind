@@ -1,0 +1,64 @@
+- [x] +1 day, +2 days, +1 week buttons in new task for the due time.  
+- [x] Sea and lake provinces
+- [x] Remove due from daily tasks.
+- [x] Remove priority from task.
+- [x] Keep completed daily in streaks.
+- [x] Streak count to daily tasks.
+- [x] Estimated points gain for the next day, alongside the current points balance.
+- [x] Separator between the app title, the points balance and the control buttons.
+- [x] Build version and commit hash under app title.
+- [x] Better hovering popup for points balance.
+- [x] Task tabs collapsable (TODO, Streak, Completed).
+- [x] Keep earlier completed tasks and add a relative completion time.
+- [x] Lazy-loading for the completed tasks tab.
+- [x] Display how much a unfinished task is worth in points if completed.
+- [x] Buttons to collaspe or maximize task tabs.
+- [x] Change color of "late" tasks to red and "due today" tasks to orange.
+- [x] Limit the points loss from unifinished tasks.
+- [x] Divide the points loss between the total tasks (so that more task != more loss).
+- [x] Change the points task loss formula to: $severity * \frac{elapsed}{total}$.
+- [ ] Units on the border when on frontline.
+- [ ] Highlight frontline borders.
+- [ ] Make cities small enclaved provinces.
+- [ ] Add more cities.
+- [ ] Longer mountain ranges.
+- [ ] Error messages (e.g. invalid values when creating or editing tasks).
+- [ ] Close popups when clicking aside.
+- [ ] Custom popup for delete confirmation (instead of alert).
+- [ ] Keep checked task in todo until next day.
+- [ ] cannot scroll down in daily report.
+- [ ] Sound effects / Music
+- [ ] Estimated points tooltip always drawn above UI (currently sit behind buttons "regenerate", "random"...).
+- [ ] Overhaul ui style.
+  - [x] Use different font such as (e.g. Old Newspaper Types).
+  - [x] Paper sheet styled sections (e.g. [](docs/example_textures/archive1.jpg)).
+  - [x] Crossout/strikethrough animation when checking a task.
+  - [x] Do not move the checked task until their 1s crossout animation is finished.
+  - [x] Play a pen crossing sound when checking/unchecking a task.
+  - [x] Add current date and campaign turn to header controls section.
+  - [x] Add notification popup to top-left of the map for actions, checking...
+  - [x] Less grain to the paper.
+  - [x] Integrate task tabs buttons better with the folder style.
+  - [x] Fictional longitude and latitute to province info popup.
+  - [x] Remove bottom-right unit popup.
+  - [x] Make the app global background a dark spruce wooden table, behind the map.
+  - [x] Move province info popup to top-right.
+- [ ] Overhaul map style.
+  - [x] Make map zoomable.
+  - [x] Add padding around the map.
+  - [x] Put the map on a virtual table.
+  - [x] Compass and ruler.
+  - [ ] Change action buttons to medal pins and move them to bottom-center of the map.
+  - [x] Fictional longitude and latitude.
+  - [x] Necesserarily only one city/village per province.
+  - [x] transparent inside second-tier road.
+  - [x] large cities are represented by black hollow circle (no star), faction capital cities are rep by an hollow black star.
+  - [x] Large cities name are in uppercase bold no italic, whereas smaller cities are capitalized and italic.
+  - [ ] Make outside foreign provinces into several countries just for visual => no inner provinces borders, only national borders shown.
+  - [ ] Add fictionnal cities to neighbouring foreign provinces, and extend the road network to connect with those.
+  - [x] remove blur glowing effect from impassable mountain ranges icons.
+  - [x] custom hovering tooltip (province name, city, troops count...)
+  - [x] Add small jitter to roads, without changing the overall direction.
+  - [x] toggle to show terrain view (forest, mountains, hills, waves etc... icons).
+  - [x] Make rivers follow provinces borders (or resp.), so that rivers without a road cannot be crossed (or require twice more movement points).
+  - [ ] 

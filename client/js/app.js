@@ -8,10 +8,13 @@
  * bar, which would wipe a real campaign.
  */
 
-import { generateMap } from '/engine/mapgen.js';
+import { generateMap, MAP_VERSION } from '/engine/mapgen.js';
 import { deployUnits, ownedMap } from '/engine/units.js';
 import { settleGame } from '/engine/turn.js';
 import { createMapView } from './ui/map.js';
+import { foreignRing } from '/engine/foreign.js';
+import { riversOf } from '/engine/rivers.js';
+import { settlementsOf } from '/engine/settlements.js';
 import { createGameController } from './game.js';
 import { createBattleDialog } from './ui/battle.js';
 import { createDispatchDialog } from './ui/dispatch.js';
@@ -28,12 +31,10 @@ import { createTask, updateTask, toggleDone, isDoneToday, dayKey } from '/engine
 import { estimateToday, completionGains } from '/engine/tick.js';
 
 const seedInput = /** @type {HTMLInputElement} */ (document.getElementById('seed'));
-const modeButton = document.getElementById('mode');
 /** The generated map, and the same map with the campaign's current owners. */
 let baseMap = null;
 let map = null;
 let mapCampaign = null;
-let mode = 'political';
 
 /** Recompute the displayed map when the campaign (owners) changed. */
 function syncMap() {
@@ -62,7 +63,18 @@ const game = createGameController({
     battle: createBattleDialog(document.getElementById('battle-dialog')),
 });
 
-function load(seed) {
+/** Let the browser paint and handle input before going on (a new task, after a frame). */
+const breathe = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+/** The latest load (an older one still running stops when it sees a newer one). */
+let loading = 0;
+
+/**
+ * Load the map of a seed. The page (top bar, tasks) shows first; the map's
+ * lands, rivers and roads take a while (about a second) and are worked out
+ * in steps, the browser free to paint and answer in between.
+ */
+async function load(seed) {
+    const run = ++loading;
     seedInput.value = seed;
     if (session) {
         // Test sessions: keep the seed in the URL so a map can be shared
@@ -71,19 +83,35 @@ function load(seed) {
         history.replaceState(null, '', url);
     }
 
-    baseMap = generateMap({ seed });
+    // A campaign keeps the generator version it started with (its map must
+    // not change); a new one gets the current version
+    const existing = store.get().campaign;
+    const keep = existing?.seed === String(seed);
+    const version = keep ? (existing.mapVersion ?? 1) : MAP_VERSION;
+    baseMap = generateMap({ seed, version });
     map = null;
     mapCampaign = null;
     game.reset();
     // Units and owners belong to a map: start a new campaign for a new seed
-    if (store.get().campaign?.seed !== baseMap.seed) {
-        store.update((s) => ({ ...s, campaign: { ...deployUnits(baseMap), startedOn: dayKey(clockNow()) } }));
+    if (!keep) {
+        store.update((s) => ({ ...s, campaign: { ...deployUnits(baseMap), mapVersion: version, startedOn: dayKey(clockNow()) } }));
     } else if (!store.get().campaign.startedOn) {
         // Campaigns saved before turns were counted start counting today
         store.update((s) => ({ ...s, campaign: { ...s.campaign, startedOn: dayKey(clockNow()) } }));
     }
     syncMap();
+    renderAll();
+    const mapEl = document.getElementById('map');
+    mapEl.classList.add('drawing');
+    for (const step of [foreignRing, riversOf, settlementsOf]) {
+        await breathe();
+        if (run !== loading) return;
+        step(baseMap);
+    }
+    await breathe();
+    if (run !== loading) return;
     view.render(map);
+    mapEl.classList.remove('drawing');
     settle();
     renderAll();
     game.refresh();
@@ -302,11 +330,6 @@ document.getElementById('regenerate').addEventListener('click', () => load(seedI
 document.getElementById('random').addEventListener('click', () => load(Math.random().toString(36).slice(2, 8)));
 seedInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') load(seedInput.value.trim() || 'warmind');
-});
-modeButton.addEventListener('click', () => {
-    mode = mode === 'political' ? 'terrain' : 'political';
-    modeButton.textContent = mode === 'political' ? 'Terrain view' : 'Political view';
-    view.setMode(mode);
 });
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) game.clear();

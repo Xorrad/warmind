@@ -58,7 +58,10 @@
 .map-area {
     position: relative;
     overflow: hidden;
-    /* On the table, like the top bar and the side panel */
+    /* On the table, like the top bar and the side panel; the map sheet is
+       centred, sized to the map by map-frame.js */
+    display: grid;
+    place-items: center;
     background: transparent;
 }
 

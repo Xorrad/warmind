@@ -2,11 +2,30 @@
 
 /* ---------- Map ---------- */
 
-.map,
-.map svg {
+/* The map sheet gets its size from map-frame.js (the map's proportions) */
+.map {
     width: 100%;
     height: 100%;
+}
+
+/* The map's SVG, in a window the size of the sheet (map-frame.js sizes it,
+   larger than the sheet, and slides it while dragging or zooming) */
+.map-print {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+}
+
+.map-slider {
+    position: absolute;
+    transform-origin: 0 0;
+    will-change: transform;
+}
+
+.map-slider > svg {
     display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .province {
@@ -14,11 +33,15 @@
     stroke-width: 1.5;
     stroke-linejoin: round;
     cursor: pointer;
-    transition: filter 0.12s;
 }
 
-.province:hover {
-    filter: brightness(1.15);
+/* The hovered province: a light veil over it (one shape that map.js moves
+   from province to province: no filter, no transition, so the browser only
+   redraws the two provinces, once) */
+.hover-shade {
+    fill: #fff;
+    fill-opacity: 0.18;
+    pointer-events: none;
 }
 
 .province.neighbour {
@@ -30,8 +53,13 @@
     stroke-width: 1.5;
 }
 
-.province.impassable:hover {
-    filter: brightness(1.3);
+/* Mountain ranges are not places: no hover, no selection (map.js) */
+.province.terrain-range {
+    cursor: default;
+}
+
+.province.terrain-range:hover {
+    filter: none;
 }
 
 .province.terrain-sea {
@@ -48,22 +76,13 @@
     stroke-width: 4;
 }
 
-.capital-marker {
-    fill: var(--paper-light);
-    stroke: var(--map-stroke);
-    stroke-width: 2;
-    pointer-events: none;
-}
-
+/* Capital names: plain black ink, no halo */
 .province-label {
     font-size: 15px;
     font-weight: 600;
-    fill: var(--ink);
+    fill: #000;
     text-anchor: middle;
     pointer-events: none;
-    paint-order: stroke;
-    stroke: rgba(243, 233, 207, 0.85);
-    stroke-width: 3px;
 }
 
 /* ---------- Province info card ---------- */
@@ -75,7 +94,8 @@
     min-width: 200px;
     max-width: min(320px, calc(100% - 24px));
     max-height: calc(100% - 120px);
-    overflow-y: auto;
+    /* (scrolls down when long, never sideways: its content wraps) */
+    overflow: hidden auto;
     padding: 12px 14px;
     background: var(--surface);
     border: 2px solid var(--border);
@@ -353,11 +373,6 @@
 
 .user-name {
     font-weight: 700;
-}
-
-.user-name::before {
-    content: '⚑ ';
-    color: var(--text-muted);
 }
 
 .logout {
@@ -860,28 +875,39 @@
     filter: drop-shadow(0 1px 2px rgba(var(--shadow), 0.45));
 }
 
-.unit-size {
-    fill: var(--paper-light);
-    font-size: 11px;
+/* NATO symbol: the infantry cross in the frame, the echelon above it */
+.unit-cross {
+    stroke: var(--ink);
+    stroke-width: 1.2;
+    pointer-events: none;
+}
+
+.unit-echelon {
+    font-family: var(--font-display);
+    font-size: 6.5px;
     font-weight: 800;
+    letter-spacing: 0.06em;
     text-anchor: middle;
+    fill: var(--ink);
+    paint-order: stroke;
+    stroke: rgba(243, 233, 207, 0.85);
+    stroke-width: 2px;
+    stroke-linejoin: round;
     pointer-events: none;
 }
 
 .unit-bar-bg {
-    fill: rgba(42, 33, 24, 0.55);
+    fill: var(--paper-light);
+    stroke: var(--ink);
+    stroke-width: 0.6;
 }
 
 .unit-bar {
-    fill: var(--paper-light);
+    fill: var(--ink);
 }
 
 .unit.spent .unit-box {
     filter: saturate(0.45) brightness(0.9) drop-shadow(0 1px 2px rgba(var(--shadow), 0.45));
-}
-
-.unit.spent .unit-size {
-    opacity: 0.75;
 }
 
 .unit:hover .unit-box {
@@ -1431,7 +1457,8 @@
 
 @keyframes flash-captured {
     50% {
-        filter: brightness(1.7) saturate(1.3);
+        /* Lighter, still a faded ink */
+        filter: brightness(1.35) saturate(0.8);
     }
 }
 
@@ -1450,7 +1477,7 @@
 @keyframes focus-pulse {
     50% {
         stroke-width: 9;
-        filter: brightness(1.4);
+        filter: brightness(1.25) saturate(0.85);
     }
 }
 
@@ -1463,7 +1490,7 @@
 
     /* No blinking: captured provinces stay lit instead */
     .province.flash-captured {
-        filter: brightness(1.3);
+        filter: brightness(1.25) saturate(0.8);
     }
 }
 
@@ -1653,11 +1680,6 @@ input[type='radio'] {
 .user-name {
     font-family: var(--font-display);
     letter-spacing: 0.05em;
-}
-
-.user-name::before {
-    content: '☭ ';
-    color: var(--stamp-red);
 }
 
 .save-status {
@@ -1942,25 +1964,83 @@ input[type='radio'] {
 
 .map {
     position: relative;
+    /* The blank paper the map is printed on, seen where the print fades */
+    --sheet: #e3d3ae;
 }
 
-/* Faction colours as faded washes of ink */
-.map .provinces,
-.map .overlays {
-    filter: sepia(0.45) saturate(0.6) brightness(0.98);
+/* The print fades into the paper towards the edges of the sheet: blank
+   paper laid over its edges (not a mask on the print, which the browser
+   would apply again on every frame of a drag; this overlay never moves,
+   so it is painted once) */
+.map-print {
+    --fade: 56px;
+}
+
+.map-print::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-color: var(--sheet);
+    background-image: var(--paper-texture);
+    mask-image:
+        linear-gradient(to right, #000, transparent var(--fade), transparent calc(100% - var(--fade)), #000),
+        linear-gradient(to bottom, #000, transparent var(--fade), transparent calc(100% - var(--fade)), #000);
+}
+
+@media (max-width: 720px) {
+    .map-print {
+        --fade: 28px;
+    }
+}
+
+/* The map and the paper printed over it follow the torn edge of the sheet */
+.map-print,
+.map-paper {
+    clip-path: var(--tear, none);
+}
+
+.map.pannable .map-slider > svg {
+    cursor: grab;
+}
+
+/* While the map moves under the pointer (drag, pinch, wheel: see
+   map-frame.js), its shapes take no pointer events: no hover to update and
+   repaint at every frame */
+.map.moving .map-slider > svg * {
+    pointer-events: none !important;
+}
+
+.map.panning .map-slider > svg {
+    cursor: grabbing;
+}
+
+/* Faction colours are faded washes of ink: see fadedInk() in map.js */
+
+/* While the map is being drawn (its lands, rivers and roads take a moment) */
+.map.drawing .map-print::before {
+    content: 'Drawing the map…';
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    letter-spacing: 0.12em;
+    color: var(--ink-muted);
+    pointer-events: none;
 }
 
 /* Paper printed over the whole map, plus a coffee ring and two burn
-   marks (clicks go through) */
-.map::after {
-    content: '';
+   marks, and its browned edges (clicks go through) */
+.map-paper {
     position: absolute;
     inset: 0;
     pointer-events: none;
     background-image:
         radial-gradient(circle at 86% 14%, transparent 52px, rgba(110, 62, 18, 0.22) 54px, rgba(110, 62, 18, 0.08) 58px, transparent 61px),
         radial-gradient(circle at 87% 15%, transparent 49px, rgba(110, 62, 18, 0.12) 51px, transparent 54px),
-        radial-gradient(circle at 23% 83%, rgba(25, 12, 4, 0.75) 0 4px, rgba(70, 35, 10, 0.4) 6px, transparent 11px),
+        radial-gradient(circle at 63% 88%, rgba(25, 12, 4, 0.75) 0 4px, rgba(70, 35, 10, 0.4) 6px, transparent 11px),
         radial-gradient(circle at 97% 4%, rgba(25, 12, 4, 0.7) 0 3px, rgba(70, 35, 10, 0.35) 5px, transparent 9px), var(--relief);
     mix-blend-mode: multiply;
     opacity: 0.7;
@@ -1976,10 +2056,13 @@ input[type='radio'] {
     stroke-width: 3.5;
 }
 
-.capital-marker {
-    fill: var(--stamp-red);
-    stroke: var(--paper-light);
-    stroke-width: 2;
+/* A faction's capital: a hollow black star */
+.capital-star {
+    fill: none;
+    stroke: #1f1914;
+    stroke-width: 1.5;
+    stroke-linejoin: miter;
+    pointer-events: none;
 }
 
 .province-label {
@@ -1987,17 +2070,11 @@ input[type='radio'] {
     font-weight: 600;
     letter-spacing: 0.12em;
     text-transform: uppercase;
-    fill: var(--ink);
 }
 
 .unit-box {
     stroke: var(--ink);
     stroke-width: 1.5;
-}
-
-.unit-size {
-    font-family: var(--font-display);
-    font-weight: 700;
 }
 
 /* ---------- Action bar ---------- */
@@ -2188,11 +2265,6 @@ input[type='radio'] {
     background: rgba(255, 248, 230, 0.5);
 }
 
-/* The map, a sheet lying on the table */
-.map svg {
-    filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.6));
-}
-
 /* ---------- Province card: coordinates and the unit's orders ---------- */
 
 .province-coords {
@@ -2364,4 +2436,632 @@ input[type='radio'] {
     letter-spacing: 0.08em;
     text-transform: uppercase;
     white-space: nowrap;
+}
+
+/* ---------- Map furniture: compass rose, scale ruler, zoom ---------- */
+
+/* Drawn on the map: printed ink, blended into the paper and the colours */
+.map-furniture {
+    position: absolute;
+    left: 22px;
+    bottom: 18px;
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+    pointer-events: none;
+    color: #3a2c1e;
+    mix-blend-mode: multiply;
+    opacity: 0.9;
+}
+
+.map-compass,
+.ruler-bar {
+    filter: url(#map-ink);
+}
+
+/* Holds the filter only */
+.map > .map-ink-defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+}
+
+.map-compass {
+    width: 78px;
+    height: auto;
+}
+
+.compass-n {
+    font-family: var(--font-display);
+    font-weight: 700;
+    font-size: 13px;
+    fill: #8e3426;
+}
+
+.map-ruler {
+    display: grid;
+    gap: 2px;
+    padding-bottom: 6px;
+    font-size: 0.68rem;
+}
+
+/* Alternating ink and paper blocks, like an engraved scale bar */
+.ruler-bar {
+    display: flex;
+    height: 6px;
+    border: 1.2px solid currentColor;
+}
+
+.ruler-bar span {
+    flex: 1;
+    background: #e9dcbc;
+}
+
+.ruler-bar span:nth-child(odd) {
+    background: currentColor;
+}
+
+.ruler-labels {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--font);
+}
+
+/* Terrain view toggle: first of the map buttons (bottom right) */
+.map-zoom .map-terrain-toggle svg {
+    width: 17px;
+    height: 17px;
+}
+
+.map-terrain-toggle[aria-pressed='true'] {
+    --sheet: var(--stamp-red);
+    color: var(--on-accent);
+}
+
+/* ---------- Map tooltip ---------- */
+
+.map-tooltip {
+    position: absolute;
+    /* (its own layer: following the pointer repaints nothing else) */
+    will-change: transform;
+    left: 0;
+    top: 0;
+    z-index: 5;
+    display: grid;
+    gap: 3px;
+    min-width: 150px;
+    max-width: 240px;
+    padding: 7px 10px 8px;
+    background: rgba(246, 238, 218, 0.97);
+    border: 1px solid rgba(58, 44, 30, 0.45);
+    box-shadow: 2px 3px 0 rgba(58, 44, 30, 0.18);
+    font-family: var(--font);
+    font-size: 0.78rem;
+    line-height: 1.3;
+    color: var(--ink);
+    pointer-events: none;
+}
+
+.map-tooltip[hidden] {
+    display: none;
+}
+
+.tip-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid rgba(58, 44, 30, 0.25);
+}
+
+.tip-name {
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    letter-spacing: 0.04em;
+}
+
+.tip-terrain,
+.tip-what,
+.tip-none,
+.tip-total,
+.tip-unit-stats {
+    color: var(--text-muted);
+}
+
+.tip-owner,
+.tip-place,
+.tip-unit {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.tip-swatch {
+    flex: none;
+    width: 9px;
+    height: 9px;
+    border: 1px solid rgba(31, 25, 20, 0.6);
+}
+
+.tip-sign {
+    width: 9px;
+    text-align: center;
+}
+
+/* Settlement names styled as on the map */
+.tip-place-name.capital,
+.tip-place-name.town {
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.tip-place-name.village {
+    font-style: italic;
+}
+
+.tip-troops {
+    display: grid;
+    gap: 2px;
+    margin-top: 2px;
+}
+
+.tip-unit-name {
+    flex: 1;
+}
+
+.map-zoom {
+    position: absolute;
+    right: 16px;
+    bottom: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.map-zoom button {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.map-zoom button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+@media (max-width: 720px) {
+    .map-compass {
+        width: 56px;
+    }
+}
+
+.map-zoom button svg {
+    width: 15px;
+    height: 15px;
+}
+
+.map-lens-toggle[aria-pressed='true'] {
+    --sheet: var(--stamp-red);
+    color: var(--on-accent);
+}
+
+.map.magnifying .map-slider > svg {
+    cursor: crosshair;
+}
+
+/* ---------- Magnifying glass ---------- */
+
+.map-lens {
+    position: absolute;
+    z-index: 2;
+    width: 180px;
+    height: 180px;
+    pointer-events: none;
+}
+
+/* The handle, behind the rim, down to the right */
+.map-lens::before {
+    content: '';
+    position: absolute;
+    left: 150px;
+    top: 150px;
+    width: 18px;
+    height: 70px;
+    border-radius: 5px;
+    background: linear-gradient(90deg, #2a1a0e, #6b4a2c 45%, #2a1a0e);
+    box-shadow: 2px 4px 8px rgba(0, 0, 0, 0.45);
+    rotate: -45deg;
+    transform-origin: 50% 0;
+}
+
+.map-lens-glass {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 50%;
+    /* Brass rim, then a thin dark bezel */
+    box-shadow:
+        0 0 0 3px #3a2a1a,
+        0 0 0 7px #a8823f,
+        0 0 0 8px #3a2a1a,
+        4px 8px 18px rgba(0, 0, 0, 0.5);
+    background: var(--map-bg);
+}
+
+.map-lens-glass svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* A reflection on the glass */
+.map-lens-glass::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.35), transparent 32%),
+        radial-gradient(circle at 50% 50%, transparent 62%, rgba(40, 24, 8, 0.28) 100%);
+}
+
+/* No hover on touch screens: no glass */
+@media (hover: none) {
+    .map-lens-toggle {
+        display: none;
+    }
+}
+
+/* The map's own edges fading into the paper (map.js): clicks go through */
+.edge-fade {
+    pointer-events: none;
+}
+
+/* Foreign lands around the map (map.js): drawn only, never clicked */
+.foreign {
+    pointer-events: none;
+}
+
+.foreign-land {
+    stroke-width: 0.8;
+    stroke-linejoin: round;
+}
+
+/* Neighbouring countries: national borders and coasts; no borders
+   between their own provinces */
+.foreign-border,
+.foreign-coast {
+    fill: none;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+/* (between two countries: drawn like the factions' borders, .border-faction) */
+
+.foreign-coast {
+    stroke: #5b7f8c;
+    stroke-width: 0.9;
+}
+
+.foreign-name {
+    font-family: var(--font-display);
+    font-size: 15px;
+    letter-spacing: 0.4em;
+    text-anchor: middle;
+    fill: #5c544a;
+    fill-opacity: 0.6;
+    pointer-events: none;
+}
+
+/* Provinces have no outline of their own: borders are drawn once each
+   (map.js drawBorders). Highlights still outline them. */
+.province:not(.selected):not(.move-target):not(.attack-target):not(.flash-captured):not(.flash-held):not(.focus-pulse) {
+    stroke: none;
+}
+
+.borders path {
+    fill: none;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    pointer-events: none;
+}
+
+.border-solid {
+    stroke: var(--map-stroke);
+    stroke-width: 1.3;
+}
+
+/* As on a printed atlas: thin dark lines between factions and on the
+   country's frontier, blue-grey coasts */
+.border-faction {
+    stroke: #3a332c;
+    stroke-width: 1.1;
+}
+
+.border-coast {
+    stroke: #5b7f8c;
+    stroke-width: 1;
+}
+
+.border-frontier {
+    stroke: #2c3a35;
+    stroke-width: 1.3;
+}
+
+/* A band of the faction's colour inside its borders, a teal one inside
+   the country's frontier (clipped to the territory: half of the stroke) */
+.band {
+    fill: none;
+    stroke-width: 4.5;
+    stroke-linejoin: round;
+    stroke-linecap: butt;
+    stroke-opacity: 0.75;
+    pointer-events: none;
+}
+
+.band-frontier {
+    stroke: #4f9a88;
+    stroke-width: 5;
+    stroke-opacity: 0.85;
+}
+
+/* Inside a faction: grey dots */
+.border-internal {
+    stroke: #6b6358;
+    stroke-width: 1.3;
+    stroke-dasharray: 0.1 4;
+    stroke-opacity: 0.85;
+}
+
+/* Mountain ranges: hand-drawn peaks */
+.mountains {
+    pointer-events: none;
+}
+
+.mountain {
+    fill: #c9bba0;
+    stroke: var(--map-stroke);
+    stroke-width: 0.9;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+/* Seas: plain water, not selectable (clicks go to the map: deselect) */
+.province.terrain-sea {
+    pointer-events: none;
+}
+
+.foreign-sea {
+    stroke: none;
+}
+
+.waves,
+.wave-texture {
+    pointer-events: none;
+}
+
+/* Barely there: a texture, not marks */
+.wave {
+    fill: none;
+    stroke: #4f7080;
+    stroke-width: 1.1;
+    stroke-linecap: round;
+    stroke-opacity: 0.25;
+}
+
+/* Terrain icons (map.js): colourless ink drawings, clicks go to the province */
+.icons,
+.terrain-icons {
+    pointer-events: none;
+}
+
+.icon {
+    fill: none;
+    stroke: var(--map-stroke);
+    stroke-width: 0.8;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+
+/* Roads and settlements (settlements.js): drawn only, clicks go through */
+.roads,
+.settlements {
+    pointer-events: none;
+}
+
+.roads path {
+    fill: none;
+    stroke-linecap: round;
+}
+
+.roads path {
+    stroke-linejoin: round;
+}
+
+/* Road classes, as on an atlas: highways red, medium roads two thin
+   parallel lines (the land shows between them), small roads a thin line */
+.road-highway {
+    stroke: #b2392b;
+    stroke-width: 2.4;
+}
+
+.road-medium {
+    stroke: #2a2017;
+    stroke-width: 0.7;
+}
+
+.road-small {
+    stroke: #2a2017;
+    stroke-width: 0.8;
+}
+
+/* Settlements, as on an atlas: a town is a hollow black circle, a
+   village a black dot */
+.town {
+    fill: none;
+    stroke: #1f1914;
+    stroke-width: 2.2;
+}
+
+.village {
+    fill: #1f1914;
+}
+
+/* Abroad, roads, rivers, lakes and places are fainter: they set the scene
+   without drawing the eye (stroke and fill opacity: cheaper to draw than
+   opacity, which would make a layer of each) */
+.roads .abroad,
+.water .abroad {
+    stroke-opacity: 0.45;
+}
+
+.water .lake.abroad,
+.settlements .abroad {
+    stroke-opacity: 0.45;
+    fill-opacity: 0.45;
+}
+
+.place-name.abroad {
+    fill-opacity: 0.5;
+}
+
+/* Town and village names: shown from a zoom level up, in plain black ink */
+.place-name {
+    display: none;
+    font-family: var(--font);
+    fill: #000;
+}
+
+/* Towns: bold upright capitals; villages: capitalised italics */
+.town-name {
+    font-size: 7px;
+    font-weight: 700;
+    font-style: normal;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.village-name {
+    font-size: 5.5px;
+    font-style: italic;
+    text-transform: capitalize;
+}
+
+.map.zoom-towns .town-name,
+.map.zoom-villages .village-name {
+    display: inline;
+}
+
+/* ---------- Atlas style (political view) ---------- */
+
+/* The hand-drawn terrain (icons, waves) shows in the terrain view only */
+.map:not(.terrain-mode) .icons,
+.map:not(.terrain-mode) .wave-texture {
+    display: none;
+}
+
+/* Graticule: faint lines of latitude and longitude */
+.graticule {
+    fill: none;
+    stroke: #4d5a5c;
+    stroke-width: 0.7;
+    stroke-opacity: 0.22;
+    pointer-events: none;
+}
+
+/* Faction names: large spaced capitals along their territory */
+.faction-names,
+.sea-names {
+    pointer-events: none;
+}
+
+.faction-name {
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0.45em;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    fill-opacity: 0.55;
+}
+
+/* Sea names: spaced italic capitals */
+.sea-name {
+    font-family: var(--font-display);
+    font-style: italic;
+    letter-spacing: 0.5em;
+    text-anchor: middle;
+    fill: #4b7584;
+    fill-opacity: 0.85;
+}
+
+/* Faction names: hidden when zoomed in (town names take over) */
+.map.zoom-towns .faction-names {
+    display: none;
+}
+
+/* Rivers (wider downstream) and lakes */
+.water {
+    pointer-events: none;
+}
+
+.river {
+    fill: none;
+    stroke: #4f8fab;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.river-0 {
+    stroke-width: 1.1;
+}
+
+.river-1 {
+    stroke-width: 1.7;
+}
+
+.river-2 {
+    stroke-width: 2.4;
+}
+
+/* Lakes: small impassable areas of their own, with a shore; they take the
+   pointer, so nothing under them is hovered (map.js: no tooltip, no
+   selection) */
+.lake {
+    stroke: #46636f;
+    stroke-width: 0.9;
+    stroke-linejoin: round;
+    pointer-events: auto;
+    cursor: default;
+}
+
+/* Mountain ranges in the political view: no peaks (those are the terrain
+   view's), grey crossed out in black, with a rough black edge */
+.map:not(.terrain-mode) .mountains {
+    display: none;
+}
+
+.range-cross {
+    stroke-width: 0.55;
+}
+
+.range-edge {
+    fill: none;
+    stroke: #000;
+    stroke-width: 1;
+    stroke-linejoin: round;
+    pointer-events: none;
+}
+
+.map.terrain-mode .range-edge {
+    display: none;
 }

@@ -10,6 +10,23 @@ export const MAP = {
     width: 1600,
     height: 1000,
     provinceCount: 200,
+    /**
+     * Version 2 maps (see mapgen.js): more cells, of which `countryShare`
+     * make the country (≈ as many provinces as version 1); the outline is
+     * inland-ness plus `outlineNoise` × noise.
+     */
+    v2: {
+        provinceCount: 290,
+        countryShare: 0.74,
+        outlineNoise: 0.8,
+        /** Random nudge to the elevation when picking hills: scattered, not one blob. */
+        hillNoise: 0.3,
+        /** Random nudge to the moisture when picking forests: scattered too. */
+        forestNoise: 1,
+        // Longer, rougher ranges; `frontier`: up to that many more along
+        // the border with the foreign lands
+        ranges: { count: 4, minEdges: 7, maxEdges: 14, width: 26, smoothing: 1, rough: true, frontier: 3 },
+    },
     factionCount: 5,
     /** Lloyd relaxation passes: more = more regular province sizes. */
     relaxIterations: 1,
@@ -49,7 +66,7 @@ export const TERRAINS = {
     mountains: { label: 'Mountains', color: '#9b918a', attack: 0.6, defense: 1.5, moveCost: 2, passable: true },
     city: { label: 'City', color: '#c8c0c8', attack: 1.0, defense: 1.3, moveCost: 1, passable: true },
     /** overlay: drawn on top of the borders it follows instead of as a tile. */
-    range: { label: 'Mountain range', color: '#5e5650', passable: false, overlay: true },
+    range: { label: 'Mountain range', color: '#8a7a64', passable: false, overlay: true },
     sea: { label: 'Sea', color: '#8fb3d3', passable: false },
 };
 
@@ -87,26 +104,38 @@ export const TASKS = {
  * borders first. A unit can move or attack movesPerDay times a day.
  */
 export const UNITS = {
-    maxSize: 12,
+    /** Most battalions in a group. */
+    maxBattalions: 12,
     movesPerDay: 1,
-    minSplitSize: 2,
     maxStrength: 100,
     strengthenAmount: 25,
-    start: { capitalSize: 3, size: 2, strength: 70, motivation: 0.5 },
+    start: { capitalBattalions: 3, battalions: 2, strength: 70, motivation: 0.5 },
     provincesPerUnit: 8,
+    /** Echelons by the battalions a unit holds (up to `upTo`), with their NATO marks. */
+    echelons: [
+        { upTo: 1, mark: 'II', name: 'Battalion' },
+        { upTo: 2, mark: 'III', name: 'Regiment' },
+        { upTo: 4, mark: 'X', name: 'Brigade' },
+        { upTo: 6, mark: 'XX', name: 'Division' },
+        { upTo: 9, mark: 'XXX', name: 'Corps' },
+        { upTo: Infinity, mark: 'XXXX', name: 'Army' },
+    ],
 };
 
 /**
  * Action point cost of each action. Moving costs move × the terrain's
  * moveCost of the destination (mountains count double). An attack costs
- * attack, plus attackExtraUnit for each unit beyond the first.
+ * attack, plus attackExtraUnit for each unit beyond the first. Moving or
+ * attacking across a river where no road bridges it costs riverCrossing
+ * times as much (for an attack: if any unit crosses one).
  */
 export const ACTION_COSTS = {
+    riverCrossing: 2,
     move: 1,
     attack: 3,
     attackExtraUnit: 1,
     strengthen: 2,
-    merge: 1,
+    stack: 1,
     split: 1,
     relocate: 4,
     ceasefire: 5,
@@ -147,14 +176,14 @@ export const COMBAT = {
  * action points (POINTS values; savings capped at maxSavingsDays of income)
  * and spends them greedily: attacks with at least minOdds chance of
  * victory first, then resupplies front units under strengthenBelow,
- * merges small units, and moves rear units towards the front.
+ * stacks small units into groups, and moves rear units towards the front.
  */
 export const AI = {
     incomeFactor: 1,
     maxSavingsDays: 3,
     minOdds: 0.6,
     strengthenBelow: 60,
-    mergeUpTo: 6,
+    stackUpTo: 6,
     maxActions: 12,
 };
 

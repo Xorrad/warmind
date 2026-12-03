@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { generateMap } from '../engine/mapgen.js';
 import {
     deployUnits,
-    mergeUnits,
-    splitSizes,
+    stackUnits,
+    splitUnit,
     strengthenUnit,
+    battalionCount,
+    echelonOf,
+    upgradeCampaign,
     ordinal,
     addUnit,
     unitsIn,
@@ -18,7 +21,23 @@ const map = generateMap({ seed: 'demo' });
 const player = map.factions.find((f) => f.isPlayer);
 const rich = { faction: player.id, balance: 100 };
 
-const unit = (fields = {}) => ({ id: 1, name: '1st Division', faction: 0, province: 0, size: 4, strength: 60, motivation: 0.5, ...fields });
+const unit = (fields = {}) => ({
+    id: 1,
+    number: 1,
+    name: '1st Battalion',
+    faction: 0,
+    province: 0,
+    strength: 60,
+    motivation: 0.5,
+    ...fields,
+});
+/** A campaign of battalions 1 to n of faction 0 in province 0 (each with `fields[i]`). */
+const battalions = (n, fields = []) => ({
+    seed: 'x',
+    units: Array.from({ length: n }, (_, i) => unit({ id: i + 1, number: i + 1, name: `${ordinal(i + 1)} Battalion`, ...fields[i] })),
+    nextId: n + 1,
+    numbers: { 0: n + 1 },
+});
 
 describe('ordinal', () => {
     it('names regiments in English', () => {
@@ -50,7 +69,7 @@ describe('deployUnits', () => {
         for (const f of map.factions) {
             const own = campaign.units.filter((u) => u.faction === f.id);
             const owned = map.provinces.filter((p) => p.owner === f.id).length;
-            expect(own.some((u) => u.province === f.capital && u.size === UNITS.start.capitalSize)).toBe(true);
+            expect(own.some((u) => u.province === f.capital && battalionCount(u) === UNITS.start.capitalBattalions)).toBe(true);
             expect(own).toHaveLength(1 + Math.floor(owned / UNITS.provincesPerUnit));
         }
     });
@@ -68,32 +87,112 @@ describe('deployUnits', () => {
         expect(new Set(campaign.units.map((u) => u.id)).size).toBe(campaign.units.length);
         for (const f of map.factions) {
             const names = campaign.units.filter((u) => u.faction === f.id).map((u) => u.name);
-            expect(names[0]).toBe('1st Division');
+            expect(names[0]).toBe('1st Brigade');
             expect(new Set(names).size).toBe(names.length);
         }
     });
 });
 
 describe('unit operations', () => {
-    it('merges sizes and weights strength and motivation by size', () => {
-        const m = mergeUnits(unit({ size: 3, strength: 100, motivation: 1 }), unit({ id: 2, size: 1, strength: 20, motivation: 0 }));
-        expect(m).toMatchObject({ id: 1, size: 4, strength: 80, motivation: 0.75 });
+    it('stacks units into a group that keeps them as they were', () => {
+        const c = battalions(2, [
+            { strength: 100, motivation: 1 },
+            { strength: 20, motivation: 0 },
+        ]);
+        const [first, second] = c.units;
+        const stacked = stackUnits(c, 1, 2);
+        expect(stacked.units).toHaveLength(1);
+        expect(stacked.units[0]).toMatchObject({ id: 1, name: '1st Regiment', strength: 60, motivation: 0.5, members: [first, second] });
+        expect(battalionCount(stacked.units[0])).toBe(2);
+        // Split back: the same two battalions
+        expect(splitUnit(stacked, 1).units).toEqual([first, second]);
     });
 
-    it('splits into a larger and a smaller half', () => {
-        expect(splitSizes(unit({ size: 5 }))).toEqual([3, 2]);
-        expect(splitSizes(unit({ size: 2 }))).toEqual([1, 1]);
+    it('names a group after its echelon as it grows, and splits it into what was stacked', () => {
+        let c = battalions(5);
+        c = stackUnits(c, 1, 2);
+        c = stackUnits(c, 3, 4); // a second group: "3rd Regiment"
+        c = stackUnits(c, 1, 3); // the groups together: "1st Brigade"
+        expect(c.units.map((u) => u.name)).toEqual(['1st Brigade', '5th Battalion']);
+        c = stackUnits(c, 1, 5);
+        expect(c.units[0].name).toBe('1st Division');
+        // Each split undoes one stack
+        const split = splitUnit(c, 1);
+        expect(split.units.map((u) => u.name)).toEqual(['1st Brigade', '5th Battalion']);
+        const again = splitUnit(split, 1);
+        expect(again.units.map((u) => u.name)).toEqual(['1st Regiment', '3rd Regiment', '5th Battalion']);
+        expect(splitUnit(again, 1).units.map((u) => u.name)).toEqual(['1st Battalion', '2nd Battalion', '3rd Regiment', '5th Battalion']);
     });
 
-    it('strengthens up to the maximum', () => {
+    it('stacks several units at once into one group of them all', () => {
+        const c = stackUnits(battalions(3), 1, [2, 3]);
+        expect(c.units.map((u) => [u.name, u.members.length])).toEqual([['1st Brigade', 3]]);
+        expect(splitUnit(c, 1).units).toEqual(battalions(3).units);
+    });
+
+    it('remembers a group stacked with a battalion, and splits back into them', () => {
+        const c = stackUnits(battalions(4), 1, [2, 3]);
+        const [brigade, battalion] = c.units;
+        const both = stackUnits(c, 1, 4);
+        expect(both.units[0].name).toBe('1st Brigade');
+        expect(splitUnit(both, 1).units).toEqual([brigade, battalion]);
+    });
+
+    it('splits two stacked brigades back into the two brigades', () => {
+        let c = battalions(6);
+        c = stackUnits(stackUnits(c, 1, [2, 3]), 4, [5, 6]);
+        expect(c.units.map((u) => u.name)).toEqual(['1st Brigade', '4th Brigade']);
+        const [first, second] = c.units;
+        const both = stackUnits(c, 1, 4);
+        expect(both.units.map((u) => [u.name, battalionCount(u)])).toEqual([['1st Division', 6]]);
+        expect(splitUnit(both, 1).units).toEqual([first, second]);
+    });
+
+    it('gives NATO marks by the battalions held', () => {
+        expect([1, 2, 3, 4, 5, 6, 7, 9, 10, 12].map((n) => echelonOf(n).mark)).toEqual([
+            'II',
+            'III',
+            'X',
+            'X',
+            'XX',
+            'XX',
+            'XXX',
+            'XXX',
+            'XXXX',
+            'XXXX',
+        ]);
+    });
+
+    it('strengthens every battalion up to the maximum', () => {
         expect(strengthenUnit(unit({ strength: 50 })).strength).toBe(50 + UNITS.strengthenAmount);
         expect(strengthenUnit(unit({ strength: UNITS.maxStrength - 1 })).strength).toBe(UNITS.maxStrength);
+        const group = stackUnits(battalions(2, [{ strength: 50 }, { strength: 90 }]), 1, 2).units[0];
+        expect(strengthenUnit(group).members.map((m) => m.strength)).toEqual([50 + UNITS.strengthenAmount, UNITS.maxStrength]);
+    });
+
+    it('turns units saved with a size into groups of as many battalions', () => {
+        const old = {
+            seed: 'x',
+            units: [
+                { id: 1, name: '1st Division', faction: 0, province: 3, size: 3, strength: 70, motivation: 0.5 },
+                { id: 2, name: '2nd Division', faction: 0, province: 4, size: 1, strength: 40, motivation: 0.5, movesUsed: 1 },
+            ],
+            nextId: 3,
+            numbers: { 0: 3 },
+        };
+        const c = upgradeCampaign(old);
+        expect(c.units.map((u) => [u.id, u.name, battalionCount(u), u.province, u.strength])).toEqual([
+            [1, '1st Brigade', 3, 3, 70],
+            [2, '2nd Battalion', 1, 4, 40],
+        ]);
+        expect(movesLeft(c.units[1])).toBe(0);
+        expect(upgradeCampaign(c)).toBe(c);
     });
 
     it('numbers new units per faction', () => {
         const c = { seed: 'x', units: [], nextId: 7, numbers: { 0: 3 } };
-        const first = addUnit(c, { faction: 0, province: 0, size: 1, strength: 50, motivation: 0.5 });
-        expect(first.unit).toMatchObject({ id: 7, name: '3rd Division' });
+        const first = addUnit(c, { faction: 0, province: 0, strength: 50, motivation: 0.5 });
+        expect(first.unit).toMatchObject({ id: 7, number: 3, name: '3rd Battalion' });
         expect(first.campaign).toMatchObject({ nextId: 8, numbers: { 0: 4 } });
     });
 });
@@ -117,7 +216,7 @@ describe('actions', () => {
         it('moves a unit to an own neighbour and charges the terrain cost', () => {
             const to = moveTargets(campaign, map, own.id)[0].province;
             const v = validateAction(campaign, map, rich, { type: 'move', unitId: own.id, to });
-            expect(v).toEqual({ ok: true, cost: moveCost(map.provinces[to]) });
+            expect(v).toEqual({ ok: true, cost: moveCost(map, own.province, map.provinces[to]) });
             const after = applyAction(campaign, { type: 'move', unitId: own.id, to });
             expect(after.units.find((u) => u.id === own.id).province).toBe(to);
             expect(campaign.units.find((u) => u.id === own.id).province).toBe(own.province); // pure
@@ -161,34 +260,36 @@ describe('actions', () => {
         expect(validateAction(full, map, rich, { type: 'strengthen', unitId: own.id }).ok).toBe(false);
     });
 
-    it('splits a unit in two, keeping strength, and refuses units too small', () => {
+    it('splits a group into its battalions, and refuses a single battalion', () => {
         const after = applyAction(campaign, { type: 'split', unitId: own.id });
         const here = unitsIn(after, own.province);
-        expect(here.map((u) => u.size).sort()).toEqual([1, 2]);
-        expect(here.every((u) => u.strength === own.strength)).toBe(true);
-        expect(after.units).toHaveLength(campaign.units.length + 1);
-        const small = here.find((u) => u.size === 1);
-        expect(validateAction(after, map, rich, { type: 'split', unitId: small.id }).ok).toBe(false);
+        expect(here.map((u) => u.name)).toEqual(own.members.map((m) => m.name));
+        expect(here.every((u) => u.strength === own.strength && !u.members)).toBe(true);
+        expect(after.units).toHaveLength(campaign.units.length + UNITS.start.capitalBattalions - 1);
+        expect(validateAction(after, map, rich, { type: 'split', unitId: here[1].id })).toMatchObject({ ok: false });
     });
 
-    it('merges two units in the same province only', () => {
+    it('stacks two units in the same province only', () => {
         const split = applyAction(campaign, { type: 'split', unitId: own.id });
         const [a, b] = unitsIn(split, own.province);
-        expect(validateAction(split, map, rich, { type: 'merge', unitId: a.id, otherId: b.id })).toEqual({
+        expect(validateAction(split, map, rich, { type: 'stack', unitId: a.id, otherId: b.id })).toEqual({
             ok: true,
-            cost: ACTION_COSTS.merge,
+            cost: ACTION_COSTS.stack,
         });
-        const merged = applyAction(split, { type: 'merge', unitId: a.id, otherId: b.id });
-        expect(unitsIn(merged, own.province)).toHaveLength(1);
-        expect(unitsIn(merged, own.province)[0].size).toBe(own.size);
+        const stacked = applyAction(split, { type: 'stack', unitId: a.id, otherId: b.id });
+        expect(unitsIn(stacked, own.province)).toHaveLength(UNITS.start.capitalBattalions - 1);
+        expect(stacked.units.find((u) => u.id === a.id).members).toEqual([a, b]);
 
         const elsewhere = campaign.units.find((u) => u.faction === player.id && u.id !== own.id);
-        expect(validateAction(campaign, map, rich, { type: 'merge', unitId: own.id, otherId: elsewhere.id })).toMatchObject({
+        expect(validateAction(campaign, map, rich, { type: 'stack', unitId: own.id, otherId: elsewhere.id })).toMatchObject({
             ok: false,
             reason: expect.stringMatching(/same province/),
         });
-        const big = { ...campaign, units: [...campaign.units, { ...own, id: 500, size: UNITS.maxSize }] };
-        expect(validateAction(big, map, rich, { type: 'merge', unitId: own.id, otherId: 500 }).ok).toBe(false);
+        const army = stackUnits(battalions(UNITS.maxBattalions), 1, 2);
+        let big = { ...army, units: army.units.map((u) => ({ ...u, faction: player.id, province: own.province })) };
+        for (let id = 3; id <= UNITS.maxBattalions; id++) big = stackUnits(big, 1, id);
+        big = { ...campaign, units: [...campaign.units, { ...big.units[0], id: 500 }] };
+        expect(validateAction(big, map, rich, { type: 'stack', unitId: own.id, otherId: 500 }).ok).toBe(false);
     });
 });
 
@@ -222,16 +323,14 @@ describe('daily moves', () => {
         expect(movesLeft(enemyOnly.units.find((u) => u.id === own.id))).toBe(0);
     });
 
-    it('keeps the moves already used when merging or splitting', () => {
+    it('keeps the moves already used when stacking or splitting', () => {
         const to = moveTargets(campaign, map, own.id)[0].province;
         const moved = applyAction(campaign, { type: 'move', unitId: own.id, to });
         const split = applyAction(moved, { type: 'split', unitId: own.id });
+        expect(unitsIn(split, to)).toHaveLength(UNITS.start.capitalBattalions);
         for (const u of unitsIn(split, to)) expect(movesLeft(u)).toBe(0);
-        const fresh = { ...own, id: 777, province: to, movesUsed: 0 };
-        const merged = mergeUnits(
-            fresh,
-            moved.units.find((u) => u.id === own.id),
-        );
-        expect(movesLeft(merged)).toBe(0);
+        const [a, b] = unitsIn(split, to);
+        const rested = { ...split, units: split.units.map((u) => (u.id === a.id ? { ...u, movesUsed: 0 } : u)) };
+        expect(movesLeft(stackUnits(rested, a.id, b.id).units.find((u) => u.id === a.id))).toBe(0);
     });
 });

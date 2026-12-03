@@ -13,7 +13,7 @@ const ACTIONS = [
     { type: 'move', label: 'Move', icon: '➜' },
     { type: 'attack', label: 'Attack', icon: '⚔' },
     { type: 'strengthen', label: 'Strengthen', icon: '⛨' },
-    { type: 'merge', label: 'Merge', icon: '⧉' },
+    { type: 'stack', label: 'Stack', icon: '⧉' },
     { type: 'split', label: 'Split', icon: '✂' },
 ];
 
@@ -59,7 +59,7 @@ export function renderActionBar(el, { unit, label: heading, own, states, mode, h
                 type: 'button',
                 class: `action${mode === type ? ' active' : ''}`,
                 disabled: !enabled,
-                'aria-pressed': ['move', 'attack', 'merge'].includes(type) ? String(mode === type) : null,
+                'aria-pressed': ['move', 'attack', 'stack'].includes(type) ? String(mode === type) : null,
                 title,
                 'aria-label': title,
                 onclick: () => onAction(type),

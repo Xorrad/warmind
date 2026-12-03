@@ -11,9 +11,9 @@
 
 /** What becomes paper, and how rough its edges are. */
 const KINDS = [
-    // Large sheets lying on the table, under the top bar and the folders
+    // Large sheets lying on the table: the top bar, the side panel, the map
     {
-        selector: '.topbar, .sidebar',
+        selector: '.topbar, .sidebar, .map',
         amplitude: 4,
         step: 14,
         corner: 12,
@@ -26,7 +26,7 @@ const KINDS = [
     },
     {
         selector:
-            '.action, .modal-actions button, .shortcuts button, .dev-controls button, .logout, .session-skip, .auth-form button.primary, .auth-tabs button, .view-toggle, .count, .gain-badge, .streak-badge, .save-status',
+            '.action, .map-zoom button, .map-terrain-toggle, .modal-actions button, .shortcuts button, .dev-controls button, .logout, .session-skip, .auth-form button.primary, .auth-tabs button, .view-toggle, .count, .gain-badge, .streak-badge, .save-status',
         amplitude: 1.6,
         step: 6,
         corner: 3,
@@ -137,7 +137,9 @@ export function setupPaper(root = document) {
         for (const part of el.querySelectorAll(TABS)) resize.observe(part);
     };
     const scan = (node) => {
-        if (!(node instanceof Element)) return;
+        // (nothing torn inside a drawing: the map's thousands of SVG elements
+        // are not searched every time it is redrawn)
+        if (!(node instanceof Element) || node instanceof SVGElement) return;
         if (node.matches(SELECTOR)) watch(node);
         for (const el of node.querySelectorAll(SELECTOR)) watch(el);
     };
