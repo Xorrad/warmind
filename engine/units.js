@@ -181,7 +181,7 @@ export function deployUnits(map) {
                 const added = addUnit(campaign, fields);
                 [campaign, ids[i]] = [added.campaign, added.unit.id];
             }
-            for (const id of ids.slice(1)) campaign = stackUnits(campaign, ids[0], id);
+            if (count > 1) campaign = stackUnits(campaign, ids[0], ids.slice(1));
         };
         deploy(faction.capital, start.capitalBattalions);
 
@@ -210,30 +210,25 @@ export function refreshMoves(campaign, which = () => true) {
 }
 
 /**
- * Stack unit `otherId` onto unit `unitId`: a battalion joins the first
- * one's group; otherwise (two groups, or onto a battalion) the two make a
- * new group, with the first one's id and number. The stacked units are kept
- * as they are, so a split gives them back: two brigades stacked split into
- * the two brigades. The group keeps the moves already used by either
- * (stacking cannot give moves back).
+ * Stack units `otherIds` with unit `unitId`: together they make a new
+ * group, with the first one's id and number, which keeps each of them as it
+ * was (a group stays that group), so a split gives them back: a brigade
+ * stacked with a battalion splits into that brigade and that battalion.
+ * The group keeps the moves already used by any (stacking cannot give
+ * moves back).
  * @param {Campaign} campaign
  * @param {number} unitId
- * @param {number} otherId
+ * @param {number|number[]} otherIds
  * @returns {Campaign}
  */
-export function stackUnits(campaign, unitId, otherId) {
+export function stackUnits(campaign, unitId, otherIds) {
+    const ids = [].concat(otherIds);
     const a = campaign.units.find((u) => u.id === unitId);
-    const b = campaign.units.find((u) => u.id === otherId);
-    const movesUsed = Math.max(a.movesUsed ?? 0, b.movesUsed ?? 0);
-    const group = regroup(
-        withMoves(
-            a.members && !b.members
-                ? { ...a, members: [...a.members, b] }
-                : { id: a.id, number: a.number, faction: a.faction, province: a.province, members: [a, b] },
-            movesUsed,
-        ),
-    );
-    return { ...campaign, units: campaign.units.filter((u) => u.id !== b.id).map((u) => (u.id === a.id ? group : u)) };
+    const others = ids.map((id) => campaign.units.find((u) => u.id === id));
+    const members = [a, ...others];
+    const movesUsed = Math.max(...members.map((u) => u.movesUsed ?? 0));
+    const group = regroup(withMoves({ id: a.id, number: a.number, faction: a.faction, province: a.province, members }, movesUsed));
+    return { ...campaign, units: campaign.units.filter((u) => !ids.includes(u.id)).map((u) => (u.id === a.id ? group : u)) };
 }
 
 /**
@@ -274,10 +269,12 @@ export function upgradeCampaign(campaign) {
         const first = { ...unit, number, name: `${ordinal(number)} ${echelonOf(1).name}` };
         c = { ...c, units: [...c.units, first] };
         const { faction, province, strength, motivation } = unit;
+        const ids = [];
         for (let i = 1; i < size; i++) {
             const added = addUnit(c, { faction, province, strength, motivation });
-            c = stackUnits(added.campaign, first.id, added.unit.id);
+            [c, ids[i - 1]] = [added.campaign, added.unit.id];
         }
+        if (ids.length) c = stackUnits(c, first.id, ids);
     }
     return c;
 }
