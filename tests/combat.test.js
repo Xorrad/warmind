@@ -1,7 +1,16 @@
 import { describe, it, expect } from 'vitest';
 import { generateMap } from '../engine/mapgen.js';
-import { deployUnits, ownerOf, ownedMap } from '../engine/units.js';
-import { validateAction, applyAction, attackTargets, moveTargets, attackCost, possibleAttackers } from '../engine/actions.js';
+import { deployUnits, ownerOf, ownedMap, battalionCount } from '../engine/units.js';
+import { formation } from './helpers/units.js';
+import {
+    validateAction,
+    applyAction,
+    attackTargets,
+    moveTargets,
+    attackCost,
+    possibleAttackers,
+    unbridgedRiver,
+} from '../engine/actions.js';
 import { unitPower, winChance, battleForces, resolveBattle, terrainModifier } from '../engine/combat.js';
 import { createRng } from '../engine/rng.js';
 import { COMBAT, TERRAINS, ACTION_COSTS, UNITS } from '../engine/config.js';
@@ -26,28 +35,42 @@ function frontline(campaign = base) {
 function setup({ attacker = {}, defenders = [] } = {}) {
     const { front, target } = frontline();
     const others = base.units.filter((u) => u.province !== front.id && u.province !== target);
-    const a = { id: 1000, name: 'Attacker', faction: player.id, province: front.id, size: 4, strength: 80, motivation: 0.5, ...attacker };
-    const defenderFaction = map.provinces[target].owner;
-    const ds = defenders.map((d, i) => ({
-        id: 2000 + i,
-        name: `Defender ${i}`,
-        faction: defenderFaction,
-        province: target,
-        size: 2,
-        strength: 60,
+    const a = formation({
+        id: 1000,
+        name: 'Attacker',
+        faction: player.id,
+        province: front.id,
+        size: 4,
+        strength: 80,
         motivation: 0.5,
-        ...d,
-    }));
+        ...attacker,
+    });
+    const defenderFaction = map.provinces[target].owner;
+    const ds = defenders.map((d, i) =>
+        formation({
+            id: 2000 + i,
+            name: `Defender ${i}`,
+            faction: defenderFaction,
+            province: target,
+            size: 2,
+            strength: 60,
+            motivation: 0.5,
+            ...d,
+        }),
+    );
     return { campaign: { ...base, units: [...others, a, ...ds] }, front, target, attacker: a, defenders: ds };
 }
 
+/** A group with its first battalion weakened. */
+const weaken = (u) => ({ ...u, members: u.members.map((m, i) => (i ? m : { ...m, strength: 15 })) });
+
 describe('power and odds', () => {
-    it('scales with size, strength, motivation and terrain', () => {
-        const u = { size: 4, strength: 50, motivation: 0.5 };
-        expect(unitPower(u)).toBe(2);
-        expect(unitPower({ ...u, size: 8 })).toBe(4);
-        expect(unitPower({ ...u, motivation: 1 })).toBe(3);
-        expect(unitPower(u, 1.5)).toBe(3);
+    it('scales with battalions, strength, motivation and terrain', () => {
+        const u = { id: 1, size: 4, strength: 50, motivation: 0.5 };
+        expect(unitPower(formation(u))).toBe(2);
+        expect(unitPower(formation({ ...u, size: 8 }))).toBe(4);
+        expect(unitPower(formation({ ...u, motivation: 1 }))).toBe(3);
+        expect(unitPower(formation(u), 1.5)).toBe(3);
     });
 
     it('gives even odds to equal forces and certainty to crushing ones', () => {
@@ -73,7 +96,7 @@ describe('power and odds', () => {
     });
 
     it('makes equal forces even on open ground, favours defenders elsewhere, and rewards numbers', () => {
-        const u = { size: 2, strength: 70, motivation: 0.5 };
+        const u = formation({ id: 1, size: 2, strength: 70, motivation: 0.5 });
         const odds = (terrain, attackers = 1) => {
             const t = TERRAINS[terrain];
             return winChance(
@@ -121,7 +144,6 @@ describe('resolveBattle', () => {
         expect(report).toMatchObject({ winner: 'attacker', captured: true, unopposed: true });
         expect(after.units.find((u) => u.id === attacker.id)).toMatchObject({
             province: target,
-            size: attacker.size,
             strength: attacker.strength,
         });
         expect(ownerOf(after, map, target)).toBe(player.id);
@@ -183,11 +205,30 @@ describe('resolveBattle', () => {
             const { campaign, attacker, target } = setup({ attacker: { size: 3, strength: 50 }, defenders: [{ size: 3, strength: 50 }] });
             const { campaign: after } = resolveBattle(campaign, map, attacker.id, target, createRng(seed));
             for (const u of after.units) {
-                expect(u.size).toBeGreaterThanOrEqual(1);
-                expect(u.size).toBeLessThanOrEqual(UNITS.maxSize);
+                expect(battalionCount(u)).toBeGreaterThanOrEqual(1);
+                expect(battalionCount(u)).toBeLessThanOrEqual(UNITS.maxBattalions);
                 expect(u.strength).toBeGreaterThanOrEqual(COMBAT.minStrength);
             }
         }
+    });
+
+    it('takes losses battalion by battalion: a beaten group loses its weakest', () => {
+        const { campaign, attacker, target } = setup({
+            attacker: { size: 12, strength: 100, motivation: 1 },
+            defenders: [{ size: 4, strength: 60 }],
+        });
+        // The weakest battalion of the defending group
+        const defenders = { ...campaign, units: campaign.units.map((u) => (u.id === 2000 ? weaken(u) : u)) };
+        const { report } = resolveBattle(defenders, map, attacker.id, target, createRng(1));
+        const d = report.defenders[0];
+        expect(report.winner).toBe('attacker');
+        if (d.after?.members) {
+            expect(battalionCount(d.after)).toBeLessThan(4);
+            expect(d.after.members.map((m) => m.name)).not.toContain('Battalion 1');
+        }
+        // Every battalion of the winning group took the same strength loss
+        const a = report.attackers[0].after;
+        expect(new Set(a.members.map((m) => m.strength)).size).toBe(1);
     });
 
     it('is reproducible through applyAction and logs the battle', () => {
@@ -251,9 +292,17 @@ describe('attacks with several units', () => {
             );
             if (from.length < 2) continue;
             const others = base.units.filter((u) => ![target.id, ...from].includes(u.province));
-            const a = { id: 1000, name: 'North', faction: player.id, province: from[0], size: 2, strength: 70, motivation: 0.5 };
-            const b = { id: 1001, name: 'South', faction: player.id, province: from[1], size: 2, strength: 70, motivation: 0.5 };
-            const d = { id: 2000, name: 'Garrison', faction: target.owner, province: target.id, size: 3, strength: 70, motivation: 0.5 };
+            const a = formation({ id: 1000, name: 'North', faction: player.id, province: from[0], size: 2, strength: 70, motivation: 0.5 });
+            const b = formation({ id: 1001, name: 'South', faction: player.id, province: from[1], size: 2, strength: 70, motivation: 0.5 });
+            const d = formation({
+                id: 2000,
+                name: 'Garrison',
+                faction: target.owner,
+                province: target.id,
+                size: 3,
+                strength: 70,
+                motivation: 0.5,
+            });
             return { campaign: { ...base, units: [...others, a, b, d] }, target: target.id, a, b, d };
         }
         throw new Error('no pincer on this map');
@@ -267,9 +316,11 @@ describe('attacks with several units', () => {
         expect(winChance(two.attackPower, two.defensePower)).toBeGreaterThan(winChance(one.attackPower, one.defensePower));
         expect(attackCost(1)).toBe(ACTION_COSTS.attack);
         expect(attackCost(3)).toBe(ACTION_COSTS.attack + 2 * ACTION_COSTS.attackExtraUnit);
+        // (twice as much if one of them crosses an unbridged river)
+        const across = [a, b].some((u) => unbridgedRiver(map, u.province, target));
         expect(validateAction(campaign, map, rich, { type: 'attack', unitIds: [a.id, b.id], to: target })).toEqual({
             ok: true,
-            cost: attackCost(2),
+            cost: attackCost(2, across),
         });
     });
 

@@ -34,7 +34,7 @@ import { settleDays } from './tick.js';
 export function settleGame(state, { now, map }) {
     const { tasks, ledger, campaign } = state;
     if (!campaign) return { state, settlement: null };
-    const baseMap = map ?? generateMap({ seed: campaign.seed });
+    const baseMap = map ?? generateMap({ seed: campaign.seed, version: campaign.mapVersion ?? 1 });
     const shown = ownedMap(baseMap, campaign);
     const player = shown.factions.find((f) => f.isPlayer);
     const provincesOwned = shown.provinces.filter((p) => p.owner === player.id).length;

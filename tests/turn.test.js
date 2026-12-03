@@ -45,3 +45,17 @@ describe('settleGame', () => {
         expect(again.state).toBe(once.state);
     });
 });
+
+describe('settleGame and map versions', () => {
+    it("regenerates the campaign's own map version when not given one (server settlement)", () => {
+        const v2 = generateMap({ seed: 'turn-v2', version: 2 });
+        const v2Campaign = { ...deployUnits(v2), mapVersion: 2 };
+        const day = new Date(2026, 10, 16, 10);
+        const state = { tasks: [], ledger: { balance: 0, settledThrough: '2026-11-13' }, campaign: v2Campaign };
+        // Same result as with the right map given, and every unit still on a province of it
+        const withMap = settleGame(state, { now: day, map: v2 });
+        const alone = settleGame(state, { now: day });
+        expect(alone).toEqual(withMap);
+        for (const u of alone.state.campaign.units) expect(v2.provinces[u.province]).toBeDefined();
+    });
+});

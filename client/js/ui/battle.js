@@ -3,6 +3,7 @@
  */
 
 import { TERRAINS } from '/engine/config.js';
+import { battalionCount, echelonOf } from '/engine/units.js';
 import { h } from './dom.js';
 
 const pct = (x) => `${Math.round(x * 100)}%`;
@@ -37,7 +38,7 @@ export function createBattleDialog(dialog) {
         const defender = map.factions[province.owner];
         const chosen = new Set(selected);
         title.textContent = `Attack ${province.name}`;
-        const unitLine = (u) => [h('strong', {}, u.name), ` · ${u.size} bn · ${u.strength}% · ${pct(u.motivation)} motivation`];
+        const unitLine = (u) => [h('strong', {}, u.name), ` · ${echelonOf(u).mark} · ${u.strength}% · ${pct(u.motivation)} motivation`];
 
         const attackersBox = h('div', { class: 'battle-side' });
         const defendersBox = h('div', { class: 'battle-side' });
@@ -141,6 +142,8 @@ export function createBattleDialog(dialog) {
             if (o.retreatedTo !== undefined) return `Retreated to ${map.provinces[o.retreatedTo].name}`;
             return attackerIds.has(o.id) && o.after.province === report.province ? `Moved into ${province.name}` : 'Holds its position';
         };
+        // (reports from before groups give `size`)
+        const battalions = (u) => u.size ?? battalionCount(u);
         const change = (before, after, unit = '') =>
             after === null ? `${before}${unit} → 0` : before === after ? `${before}${unit}` : `${before}${unit} → ${after}${unit}`;
         const row = (o) =>
@@ -148,7 +151,7 @@ export function createBattleDialog(dialog) {
                 'tr',
                 { class: o.after ? '' : 'destroyed' },
                 h('td', {}, swatch(map.factions[o.faction].color), o.name),
-                h('td', {}, change(o.before.size, o.after?.size ?? null, ' bn')),
+                h('td', {}, change(battalions(o.before), o.after ? battalions(o.after) : null, ' bn')),
                 h('td', {}, change(o.before.strength, o.after?.strength ?? null, '%')),
                 h('td', {}, status(o)),
             );

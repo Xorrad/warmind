@@ -15,6 +15,15 @@
  *
  * While generating, every Voronoi cell is a province whose id is its cell
  * index; seas and ranges only become provinces of their own at step 8.
+ *
+ * Versions: a map must stay the same for the whole life of its campaign
+ * (provinces are saved by id), so changes to the generation come as new
+ * versions and old campaigns keep theirs.
+ *  - 1: the country fills the whole rectangle;
+ *  - 2: more cells, and only those inside an irregular, noise-shaped
+ *    outline are the country; the others ("outside", dropped at step 8)
+ *    are foreign lands, drawn around it (foreign.js). About as many
+ *    provinces as version 1.
  */
 
 import { Delaunay } from 'd3-delaunay';
@@ -46,37 +55,31 @@ import { MAP, FACTIONS, NAME_PARTS } from './config.js';
  *
  * @typedef {object} GameMap
  * @property {string} seed
+ * @property {number} version Generator version (see the file header).
  * @property {number} width
  * @property {number} height
  * @property {Province[]} provinces
  * @property {Faction[]} factions
  */
 
+/** Generator version of new campaigns (see the file header). */
+export const MAP_VERSION = 2;
+
 /**
- * Generate a complete map. Same options => same map.
+ * Generate a complete map. Same options => same map. Without `version`,
+ * version 1 (the campaigns saved before versions existed).
  * @param {Partial<typeof MAP> & {seed?: string|number}} [options]
  * @returns {GameMap}
  */
 export function generateMap(options = {}) {
-    const o = { ...MAP, ...options };
+    const o = mapOptions(options);
+    const version = o.version;
     const seed = String(o.seed ?? 'warmind');
     const rng = createRng(seed);
     const bounds = [0, 0, o.width, o.height];
 
     // 1. Points + Lloyd relaxation
-    const points = new Float64Array(o.provinceCount * 2);
-    for (let i = 0; i < o.provinceCount; i++) {
-        points[2 * i] = rng.range(0, o.width);
-        points[2 * i + 1] = rng.range(0, o.height);
-    }
-    for (let k = 0; k < o.relaxIterations; k++) {
-        const v = new Delaunay(points).voronoi(bounds);
-        for (let i = 0; i < o.provinceCount; i++) {
-            const c = centroid(openRing(v.cellPolygon(i)));
-            points[2 * i] = c[0];
-            points[2 * i + 1] = c[1];
-        }
-    }
+    const points = relaxedPoints(o, rng);
 
     // 2. Voronoi cells and adjacency
     const voronoi = new Delaunay(points).voronoi(bounds);
@@ -98,6 +101,10 @@ export function generateMap(options = {}) {
         });
     }
 
+    // 2b. Version 2: the country's irregular outline. Cells outside it lose
+    // their adjacency and are left out of every later step.
+    const shape = version >= 2 ? countryOutline(seed, provinces, cells, o) : null;
+
     // 3. Names
     const used = new Set();
     for (const p of provinces) p.name = uniqueName(rng, used);
@@ -105,8 +112,8 @@ export function generateMap(options = {}) {
     // 4. Seas (before terrain and factions, which only consider land)
     const elevation = makeNoise(rng, o.width, o.height);
     const moisture = makeNoise(rng, o.width, o.height);
-    const seas = pickSeas(rng, provinces, elevation, o);
-    const land = provinces.filter((p) => p.terrain !== 'sea');
+    const seas = pickSeas(rng, provinces, elevation, o, shape?.coastDistance);
+    const land = provinces.filter((p) => p.terrain !== 'sea' && p.terrain !== 'outside');
 
     // 5. Terrain: rank land by noise so proportions are stable across seeds
     const byElevation = [...land].sort((a, b) => elevation(...b.center) - elevation(...a.center));
@@ -114,12 +121,33 @@ export function generateMap(options = {}) {
     const nMountains = Math.round(n * o.terrainShare.mountains);
     const nHills = Math.round(n * o.terrainShare.hills);
     byElevation.slice(0, nMountains).forEach((p) => (p.terrain = 'mountains'));
-    byElevation.slice(nMountains, nMountains + nHills).forEach((p) => (p.terrain = 'hills'));
-    const lowlands = byElevation.slice(nMountains + nHills).sort((a, b) => moisture(...b.center) - moisture(...a.center));
+    // Hills: the next highest ground. Version 2 nudges each province's
+    // elevation at random first, so hills are scattered in small, irregular
+    // groups instead of one smooth blob (own rng: the other steps keep theirs)
+    let hills = byElevation.slice(nMountains, nMountains + nHills);
+    if (version >= 2) {
+        const nudge = createRng(`${seed}:hills`);
+        const height = new Map(byElevation.slice(nMountains).map((p) => [p.id, elevation(...p.center) + nudge.range(0, o.v2.hillNoise)]));
+        hills = [...height.keys()]
+            .sort((a, b) => height.get(b) - height.get(a))
+            .slice(0, nHills)
+            .map((id) => provinces[id]);
+    }
+    for (const p of hills) p.terrain = 'hills';
+    // Forests: the wettest lowlands. Version 2 nudges each province's
+    // moisture at random first, so forests are scattered like the hills
+    // (own rng: the other steps keep theirs)
+    const wetness = new Map();
+    const wetNudge = version >= 2 ? createRng(`${seed}:forests`) : null;
+    const lowlands = byElevation.slice(nMountains).filter((p) => p.terrain !== 'hills');
+    for (const p of lowlands) wetness.set(p.id, moisture(...p.center) + (wetNudge ? wetNudge.range(0, o.v2.forestNoise) : 0));
+    lowlands.sort((a, b) => wetness.get(b.id) - wetness.get(a.id));
     lowlands.slice(0, Math.round(n * o.terrainShare.forest)).forEach((p) => (p.terrain = 'forest'));
 
     // 6. Mountain ranges (before factions, so territories grow around them)
     const ranges = carveRanges(rng, provinces, edges, elevation, o);
+    // Version 2: some ranges along the frontier with the foreign lands
+    if (shape && o.ranges.frontier) ranges.push(...frontierRanges(rng, provinces, edges, o));
 
     // 7. Factions
     const factionCount = Math.min(o.factionCount, FACTIONS.length, land.length);
@@ -148,12 +176,14 @@ export function generateMap(options = {}) {
             owner: -1,
             isCapital: false,
             neighbours: [],
-            borders: remap(outline.borders.filter((c) => provinces[c].terrain !== 'sea')),
+            borders: remap(outline.borders.filter((c) => provinces[c].terrain !== 'sea' && provinces[c].terrain !== 'outside')),
             center: middle,
             polygon: roundPolygon(outline.polygon),
         });
     }
     for (const r of ranges) {
+        // (its ridge line, kept for drawing the range: see map.js)
+        const spine = smooth(r.spine, o.ranges.smoothing ?? 2);
         result.push({
             id: result.length,
             name: `${uniqueName(rng, used)} Range`,
@@ -163,7 +193,8 @@ export function generateMap(options = {}) {
             neighbours: [],
             borders: remap(r.borders),
             center: roundPoint(r.spine[Math.floor(r.spine.length / 2)]),
-            polygon: roundPolygon(ribbon(rng, smooth(r.spine, 2), o.ranges.width)),
+            polygon: roundPolygon(ribbon(rng, spine, o.ranges.width, o.ranges.rough)),
+            spine: roundPolygon(spine),
         });
     }
     const factions = capitals.map((capital, id) => ({
@@ -174,12 +205,122 @@ export function generateMap(options = {}) {
         capital: newId.get(capital),
     }));
 
-    return { seed, width: o.width, height: o.height, provinces: result, factions };
+    return { seed, version, width: o.width, height: o.height, provinces: result, factions };
 }
 
 /* ------------------------------------------------------------------ */
 /* Geometry helpers                                                    */
 /* ------------------------------------------------------------------ */
+
+/** Options of a map, with the defaults of its version. */
+function mapOptions(options) {
+    const version = options.version ?? 1;
+    return { ...MAP, ...(version >= 2 ? MAP.v2 : {}), ...options, version };
+}
+
+/**
+ * Version 2: mark the cells outside the country's irregular outline as
+ * 'outside' and cut them from the adjacency. The outline: inland-ness
+ * (distance to the rectangle's edges) plus low-frequency noise, cut so
+ * that MAP.v2.countryShare of the cells are in; cells touching the
+ * rectangle are always out (foreign land on every side), and only the
+ * largest connected piece of the country is kept.
+ * @returns {{ coastDistance: (p: object) => number }} How far inland a
+ *   province is (0 on the outline), for placing seas.
+ */
+function countryOutline(seed, provinces, cells, o) {
+    const noise = makeNoise(createRng(`${seed}:outline`), o.width, o.height);
+    // Inland-ness: 1 at the middle, 0 on the ellipse touching the edges
+    // (rounder than the distance to the edges, which gives a box)
+    const inland = ([x, y]) => 1 - Math.hypot((x - o.width / 2) / (o.width / 2), (y - o.height / 2) / (o.height / 2));
+    const score = (p) => inland(p.center) + o.v2.outlineNoise * (noise(...p.center) - 0.5);
+    const touchesEdge = (i) => cells[i].some(([x, y]) => x <= 0.5 || y <= 0.5 || x >= o.width - 0.5 || y >= o.height - 0.5);
+
+    const ranked = [...provinces].sort((a, b) => score(b) - score(a));
+    const cut = score(ranked[Math.round(provinces.length * o.v2.countryShare) - 1]);
+    const isIn = new Set(provinces.filter((p) => score(p) >= cut && !touchesEdge(p.id)).map((p) => p.id));
+
+    // Largest connected piece
+    let best = [];
+    const seen = new Set();
+    for (const id of isIn) {
+        if (seen.has(id)) continue;
+        const piece = [id];
+        seen.add(id);
+        for (let i = 0; i < piece.length; i++)
+            for (const n of provinces[piece[i]].neighbours)
+                if (isIn.has(n) && !seen.has(n)) {
+                    seen.add(n);
+                    piece.push(n);
+                }
+        if (piece.length > best.length) best = piece;
+    }
+    const country = new Set(best);
+    for (const p of provinces) {
+        if (!country.has(p.id)) {
+            p.terrain = 'outside';
+            p.neighbours = [];
+        } else p.neighbours = p.neighbours.filter((n) => country.has(n));
+    }
+    // 0 on the outline, rising inland
+    return { coastDistance: (p) => Math.max(0, score(p) - cut) / Math.max(1e-9, score(ranked[0]) - cut) };
+}
+
+/**
+ * Step 1 of the generation: random points, spread evenly by Lloyd
+ * relaxation. They are the sites of the province cells.
+ * @param {typeof MAP} o Options (with defaults).
+ * @param {import('./rng.js').Rng} rng The generator's own rng, at its start.
+ * @returns {Float64Array} x0, y0, x1, y1…
+ */
+function relaxedPoints(o, rng) {
+    const bounds = [0, 0, o.width, o.height];
+    const points = new Float64Array(o.provinceCount * 2);
+    for (let i = 0; i < o.provinceCount; i++) {
+        points[2 * i] = rng.range(0, o.width);
+        points[2 * i + 1] = rng.range(0, o.height);
+    }
+    for (let k = 0; k < o.relaxIterations; k++) {
+        const v = new Delaunay(points).voronoi(bounds);
+        for (let i = 0; i < o.provinceCount; i++) {
+            const c = centroid(openRing(v.cellPolygon(i)));
+            points[2 * i] = c[0];
+            points[2 * i + 1] = c[1];
+        }
+    }
+    return points;
+}
+
+/**
+ * The sites of a map's cells (one per cell before seas were merged), as
+ * generateMap() made them. For drawing around the map (foreign.js).
+ * @param {object} [options] Same as generateMap().
+ * @returns {Point[]}
+ */
+export function cellSites(options = {}) {
+    const o = mapOptions(options);
+    const points = relaxedPoints(o, createRng(String(o.seed ?? 'warmind')));
+    return Array.from({ length: o.provinceCount }, (_, i) => [points[2 * i], points[2 * i + 1]]);
+}
+
+/**
+ * Jagged polygons for Voronoi cells, with the same borders as the map's
+ * (each shared edge jagged once, so both sides match). Edges listed by
+ * `keepStraight(cellA, cellB)` stay straight.
+ * @param {Point[][]} cells Open polygons.
+ * @param {Point[]} sites
+ * @param {(a: number, b: number) => boolean} [keepStraight]
+ * @returns {{ polygons: Point[][], edges: { a: Point, b: Point, cells: number[], line: Point[] }[] }}
+ *   The polygons, and each edge with its jagged line from a to b (ends included).
+ */
+export function jaggedCells(cells, sites, keepStraight = () => false) {
+    const edges = buildEdges(cells, sites, MAP);
+    for (const e of edges.values()) if (e.cells.length === 2 && keepStraight(e.cells[0], e.cells[1])) e.inner = [];
+    return {
+        polygons: cells.map((poly) => roundPolygon(jaggedPolygon(poly, edges))),
+        edges: [...edges.values()].map((e) => ({ a: e.a, b: e.b, cells: e.cells, line: roundPolygon([e.a, ...e.inner, e.b]) })),
+    };
+}
 
 /** d3 returns closed rings (last point == first); drop the duplicate. */
 function openRing(ring) {
@@ -332,16 +473,18 @@ function noisyEdge(a, b, s1, s2, rng, o) {
  * small to form a sea) go back to land. Sea cells lose all adjacency.
  * @returns {number[][]} Cell ids of each sea province.
  */
-function pickSeas(rng, provinces, elevation, o) {
+function pickSeas(rng, provinces, elevation, o, coastDistance = null) {
     const { share, minCells, maxCells } = o.seas;
     if (!share) return [];
     const half = Math.min(o.width, o.height) / 2;
-    const edgeDist = (p) => Math.min(p.center[0], p.center[1], o.width - p.center[0], o.height - p.center[1]) / half;
+    // How far inland (0 on the coast): from the map's edges, or the
+    // country's outline (version 2)
+    const edgeDist = coastDistance ?? ((p) => Math.min(p.center[0], p.center[1], o.width - p.center[0], o.height - p.center[1]) / half);
     const score = (p) => 0.4 * elevation(...p.center) + 0.6 * edgeDist(p);
-    const target = Math.round(provinces.length * share);
-
     const sea = new Set();
-    for (const p of [...provinces].sort((a, b) => score(a) - score(b))) {
+    const country = provinces.filter((p) => p.terrain !== 'outside');
+    const target = Math.round(country.length * share);
+    for (const p of [...country].sort((a, b) => score(a) - score(b))) {
         if (sea.size >= target) break;
         sea.add(p.id);
         if (!isConnected(provinces, sea)) sea.delete(p.id);
@@ -485,7 +628,7 @@ function carveRanges(rng, provinces, edges, elevation, o) {
     const vertices = new Map();
     for (const e of edges.values()) {
         if (e.cells.length !== 2 || !inside(e.a) || !inside(e.b)) continue;
-        if (e.cells.some((c) => provinces[c].terrain === 'sea')) continue;
+        if (e.cells.some((c) => provinces[c].terrain === 'sea' || provinces[c].terrain === 'outside')) continue;
         for (const [from, fk, to, tk] of [
             [e.a, e.ka, e.b, e.kb],
             [e.b, e.kb, e.a, e.ka],
@@ -583,7 +726,7 @@ function link(provinces, a, b) {
  * @param {Set<number>} [excluded]
  */
 function isConnected(provinces, excluded = new Set()) {
-    const isLand = (p) => p.terrain !== 'sea' && !excluded.has(p.id);
+    const isLand = (p) => p.terrain !== 'sea' && p.terrain !== 'outside' && !excluded.has(p.id);
     const land = provinces.filter(isLand);
     if (land.length === 0) return true;
     const seen = new Set([land[0].id]);
@@ -625,18 +768,30 @@ function smooth(line, passes) {
  * @param {Point[]} line
  * @returns {Point[]}
  */
-function ribbon(rng, line, width) {
+function ribbon(rng, line, width, rough = false) {
     const phase = rng.range(0, Math.PI * 2);
     const freq = rng.range(2, 4) * Math.PI;
+    // Rough (version 2): the width swells and pinches several times, and
+    // every point gets a little jitter, for ridges and spurs
+    const waves = rough
+        ? Array.from({ length: 3 }, (_, i) => ({ f: rng.range(3, 6) * (i + 1) * Math.PI, p: rng.range(0, Math.PI * 2), a: 0.35 / (i + 1) }))
+        : [];
+    const jitter = rough ? line.map(() => rng.range(-0.25, 0.25)) : null;
 
     // Radius at each point, from its position along the line (by length)
     const along = [0];
     for (let i = 1; i < line.length; i++) along.push(along[i - 1] + Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));
     const total = along.at(-1) || 1;
-    const radii = along.map((d) => {
-        const t = d / total;
-        return (width / 2) * Math.sin(Math.PI * t) ** 0.6 * (1 + 0.25 * Math.sin(freq * t + phase));
-    });
+    const radii = along
+        .map((d) => {
+            const t = d / total;
+            if (!rough) return (width / 2) * Math.sin(Math.PI * t) ** 0.6 * (1 + 0.25 * Math.sin(freq * t + phase));
+            const swell = waves.reduce((s, w) => s + w.a * Math.sin(w.f * t + w.p), 0);
+            // A bump about every width along the range: a row of peaks
+            const peaks = 0.7 + 0.6 * Math.abs(Math.sin((Math.PI * d) / (width * 0.9) + phase));
+            return (width / 2) * Math.sin(Math.PI * t) ** 0.4 * Math.max(0.35, 1 + swell) * peaks;
+        })
+        .map((r, i) => (jitter ? r * (1 + jitter[i]) : r));
 
     // Signed distance to the thick line on a grid (negative = inside)
     const step = Math.max(width / 12, 0.5);
@@ -676,6 +831,60 @@ function ribbon(rng, line, width) {
     // Keep the main body (the thin tapered tips can leave specks)
     const main = loops.reduce((best, l) => (Math.abs(area(l)) > Math.abs(area(best)) ? l : best), loops[0] ?? []);
     return simplify(main, step / 4);
+}
+
+/**
+ * Version 2: mountain ranges along stretches of the frontier, between land
+ * provinces of the country and the foreign lands outside it. They only
+ * close a border that is already closed (nothing to unlink), so they never
+ * split the country. Between 0 and `o.ranges.frontier` of them.
+ */
+function frontierRanges(rng, provinces, edges, o) {
+    const { frontier, minEdges, maxEdges } = o.ranges;
+    const isLand = (c) => provinces[c].terrain !== 'sea' && provinces[c].terrain !== 'outside';
+    // Graph of the frontier: vertices linked by edges between land and outside
+    const vertices = new Map();
+    for (const e of edges.values()) {
+        if (e.cells.length !== 2) continue;
+        const [a, b] = e.cells;
+        const out = provinces[a].terrain === 'outside' ? a : provinces[b].terrain === 'outside' ? b : null;
+        const land = out === a ? b : a;
+        if (out === null || !isLand(land)) continue;
+        for (const [fk, from, tk, to] of [
+            [e.ka, e.a, e.kb, e.b],
+            [e.kb, e.b, e.ka, e.a],
+        ]) {
+            if (!vertices.has(fk)) vertices.set(fk, { point: from, links: [] });
+            vertices.get(fk).links.push({ to: tk, point: to, land });
+        }
+    }
+    const keys = [...vertices.keys()].sort();
+    const used = new Set();
+    const ranges = [];
+    const wanted = rng.int(0, frontier);
+    for (let attempt = 0; ranges.length < wanted && attempt < wanted * 20 && keys.length; attempt++) {
+        const start = rng.pick(keys);
+        if (used.has(start)) continue;
+        const target = rng.int(minEdges, maxEdges);
+        const path = [start];
+        const steps = [];
+        while (steps.length < target) {
+            const next = vertices.get(path.at(-1)).links.find((l) => !path.includes(l.to) && !used.has(l.to));
+            if (!next) break;
+            path.push(next.to);
+            steps.push(next);
+        }
+        if (steps.length < minEdges) continue;
+        for (const k of path) used.add(k);
+        const spine = [vertices.get(start).point];
+        let prev = spine[0];
+        for (const step of steps) {
+            spine.push(...edgeLine(edges, prev, step.point), step.point);
+            prev = step.point;
+        }
+        ranges.push({ spine, borders: [...new Set(steps.map((s) => s.land))].sort((x, y) => x - y) });
+    }
+    return ranges;
 }
 
 /**
