@@ -5,7 +5,7 @@
  * action goes through validateAction() (is it allowed, what does it cost)
  * before applyAction() changes the campaign. Both are pure.
  *
- * Supported: move, attack, strengthen, merge, split. Relocate and
+ * Supported: move, attack, strengthen, stack, split. Relocate and
  * ceasefire come with diplomacy.
  *
  * Rivers: moving or attacking across a river (rivers.js) where no road
@@ -14,7 +14,7 @@
  */
 
 import { TERRAINS, UNITS, ACTION_COSTS } from './config.js';
-import { addUnit, mergeUnits, splitSizes, strengthenUnit, ownerOf, movesLeft } from './units.js';
+import { stackUnits, splitUnit, strengthenUnit, battalionCount, ownerOf, movesLeft } from './units.js';
 import { resolveBattle } from './combat.js';
 import { createRng } from './rng.js';
 import { riverBetween } from './rivers.js';
@@ -49,7 +49,7 @@ export function canMove(map, fromId, toId) {
 /**
  * @typedef {{ type: 'move', unitId: number, to: number }
  *   | { type: 'strengthen', unitId: number }
- *   | { type: 'merge', unitId: number, otherId: number }
+ *   | { type: 'stack', unitId: number, otherId: number }
  *   | { type: 'split', unitId: number }
  *   | { type: 'attack', unitIds: number[], to: number }} Action
  *
@@ -158,18 +158,18 @@ export function validateAction(campaign, map, { faction, balance }, action) {
             if (unit.strength >= UNITS.maxStrength) return { ok: false, reason: 'The unit is already fully equipped.' };
             cost = ACTION_COSTS.strengthen;
             break;
-        case 'merge': {
+        case 'stack': {
             const other = campaign.units.find((u) => u.id === action.otherId);
-            if (!other || other.id === unit.id) return { ok: false, reason: 'Pick another unit to merge with.' };
-            if (other.faction !== faction) return { ok: false, reason: 'Only your own units can be merged.' };
+            if (!other || other.id === unit.id) return { ok: false, reason: 'Pick another unit to stack with.' };
+            if (other.faction !== faction) return { ok: false, reason: 'Only your own units can be stacked.' };
             if (other.province !== unit.province) return { ok: false, reason: 'Both units must stand in the same province.' };
-            if (unit.size + other.size > UNITS.maxSize) return { ok: false, reason: `A unit cannot exceed ${UNITS.maxSize} battalions.` };
-            cost = ACTION_COSTS.merge;
+            if (battalionCount(unit) + battalionCount(other) > UNITS.maxBattalions)
+                return { ok: false, reason: `A group cannot hold more than ${UNITS.maxBattalions} battalions.` };
+            cost = ACTION_COSTS.stack;
             break;
         }
         case 'split':
-            if (unit.size < UNITS.minSplitSize)
-                return { ok: false, reason: `Only units of ${UNITS.minSplitSize} battalions or more can be split.` };
+            if (!unit.members) return { ok: false, reason: 'Only a group can be split: this is a single battalion.' };
             cost = ACTION_COSTS.split;
             break;
         default:
@@ -196,26 +196,22 @@ export function applyAction(campaign, action, map) {
             return { ...campaign, units: replace({ ...unit, province: action.to, movesUsed: (unit.movesUsed ?? 0) + 1 }) };
         case 'strengthen':
             return { ...campaign, units: replace(strengthenUnit(unit)) };
-        case 'merge': {
-            const other = campaign.units.find((u) => u.id === action.otherId);
-            const merged = mergeUnits(unit, other);
-            return { ...campaign, units: campaign.units.filter((u) => u.id !== other.id).map((u) => (u.id === unit.id ? merged : u)) };
-        }
+        case 'stack':
+            return stackUnits(campaign, unit.id, action.otherId);
         case 'attack': {
             // Rolls seeded by the map and the battle number: replayable
             const rng = createRng(`${campaign.seed}:battle:${campaign.battles ?? 0}`);
             const ids = new Set(attackersOf(action));
-            const after = resolveBattle(campaign, map, [...ids], action.to, rng).campaign;
-            // Attacking uses the day's move of every surviving attacker
-            return { ...after, units: after.units.map((u) => (ids.has(u.id) ? { ...u, movesUsed: (u.movesUsed ?? 0) + 1 } : u)) };
+            // Attacking uses the day's move of every attacker (before the
+            // battle: a group that loses all but one member becomes it)
+            const tired = {
+                ...campaign,
+                units: campaign.units.map((u) => (ids.has(u.id) ? { ...u, movesUsed: (u.movesUsed ?? 0) + 1 } : u)),
+            };
+            return resolveBattle(tired, map, [...ids], action.to, rng).campaign;
         }
-        case 'split': {
-            const [keep, give] = splitSizes(unit);
-            const updated = { ...campaign, units: replace({ ...unit, size: keep }) };
-            const { faction, province, strength, motivation, movesUsed } = unit;
-            // The new half has used the same moves as the original today
-            return addUnit(updated, { faction, province, size: give, strength, motivation, ...(movesUsed ? { movesUsed } : {}) }).campaign;
-        }
+        case 'split':
+            return splitUnit(campaign, unit.id);
         default:
             throw new Error(`Cannot apply action "${action.type}".`);
     }

@@ -6,7 +6,7 @@
  */
 
 import { TERRAINS } from '/engine/config.js';
-import { movesLeft, echelonOf } from '/engine/units.js';
+import { movesLeft, echelonOf, battalionCount } from '/engine/units.js';
 import { foreignRing, withFrontier } from '/engine/foreign.js';
 import { createRng } from '/engine/rng.js';
 import { createMapFrame } from './map-frame.js';
@@ -634,27 +634,24 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 ]
                     .filter(Boolean)
                     .join(' ');
-                const echelon = echelonOf(u.size);
+                const echelon = echelonOf(u);
+                const count = battalionCount(u);
                 const color = map.factions[u.faction].color;
                 const g = el('g', {
                     class: classes,
                     transform: `translate(${x},${cy})`,
                     'data-unit-id': u.id,
-                    'aria-label': `${u.name} (${map.factions[u.faction].name}), a ${echelon.name}: ${u.size} battalions, strength ${u.strength}%${movesLeft(u) ? '' : ', already moved today'}`,
+                    'aria-label': `${u.name} (${map.factions[u.faction].name}): ${count} battalion${count > 1 ? 's' : ''}, strength ${u.strength}%${movesLeft(u) ? '' : ', already moved today'}`,
                 });
                 // A NATO unit symbol: the frame in the faction's colour with
                 // the infantry cross, its echelon above (II to XXXX, by its
-                // battalions), their number in the middle, and its strength
-                // in a bar under it
+                // battalions) and its strength in a bar under it
                 const mark = el('text', { class: 'unit-echelon', x: 0, y: -12.5 });
                 mark.textContent = echelon.mark;
-                const size = el('text', { class: 'unit-size', x: 0, y: 3.4, stroke: color });
-                size.textContent = String(u.size);
                 g.append(
                     el('rect', { class: 'unit-box', x: -13, y: -9, width: 26, height: 18, fill: color }),
                     el('path', { class: 'unit-cross', d: 'M-13,-9L13,9M13,-9L-13,9' }),
                     mark,
-                    size,
                     el('rect', { class: 'unit-bar-bg', x: -13, y: 10.5, width: 26, height: 2.5 }),
                     el('rect', { class: 'unit-bar', x: -13, y: 10.5, width: (26 * u.strength) / 100, height: 2.5 }),
                 );
@@ -880,7 +877,7 @@ function tooltipContent(map, p, place, units) {
     const troops = html('div', 'tip-troops');
     if (!here.length) troops.append(html('span', 'tip-none', 'No troops'));
     else {
-        const total = here.reduce((n, u) => n + u.size, 0);
+        const total = here.reduce((n, u) => n + battalionCount(u), 0);
         troops.append(
             html('div', 'tip-total', `${here.length} unit${here.length > 1 ? 's' : ''}, ${total} battalion${total > 1 ? 's' : ''}`),
         );
@@ -889,7 +886,7 @@ function tooltipContent(map, p, place, units) {
             row.append(
                 swatch(map.factions[u.faction].color),
                 html('span', 'tip-unit-name', u.name),
-                html('span', 'tip-unit-stats', `${u.size} bn · ${u.strength}%${movesLeft(u) ? '' : ' · moved'}`),
+                html('span', 'tip-unit-stats', `${echelonOf(u).mark} · ${u.strength}%${movesLeft(u) ? '' : ' · moved'}`),
             );
             troops.append(row);
         }
