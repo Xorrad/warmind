@@ -382,6 +382,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     let targetLayer = el('g', { class: 'targets' });
     let effectLayer = el('g', { class: 'effects' });
     let focusTimer = null;
+    /** The veil over the hovered province (see shade). */
+    const hoverShade = el('path', { class: 'hover-shade' });
     /** Draws the terrain icons, until the terrain view first needs them (null once drawn). */
     let drawIcons = null;
     /** Each province's town, village or capital (for the tooltip). */
@@ -411,7 +413,16 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         // (only when shown: setting `hidden` again repaints the map, see map-frame.js)
         if (!tooltip.hidden) tooltip.hidden = true;
         tooltipId = null;
+        shade(null);
     };
+    /** Veil the hovered province (or none): the one shape's outline moves to it. */
+    let shaded = null;
+    function shade(id) {
+        if (id === shaded) return;
+        shaded = id;
+        if (id === null || !paths.has(id)) hoverShade.removeAttribute('d');
+        else hoverShade.setAttribute('d', paths.get(id).getAttribute('d'));
+    }
     svg.addEventListener('pointermove', (e) => {
         if (e.pointerType !== 'mouse' || !map || container.classList.contains('panning') || e.buttons) return hideTooltip();
         const counter = e.target.closest?.('[data-unit-id]');
@@ -420,6 +431,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         if (id === null || !map.provinces[id] || map.provinces[id].terrain === 'range') return hideTooltip();
         if (id !== tooltipId) {
             tooltipId = id;
+            shade(map.provinces[id].terrain === 'sea' ? null : id);
             tooltip.replaceChildren(...tooltipContent(map, map.provinces[id], placeOf.get(id), unitsShown));
             tooltip.hidden = false;
         }
@@ -551,6 +563,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         content.append(
             foreignLayer(foreign),
             provinceLayer,
+            hoverShade,
             waveLayer,
             graticule(map, foreign.ring),
             waterLayer(riversOf(map), places.isAbroad),

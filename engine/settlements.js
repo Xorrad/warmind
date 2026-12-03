@@ -96,6 +96,8 @@ const BEND_REACH = 70;
 const LOOSE_MARGIN = 3;
 /** A* heuristic: straight distance × this (1: plain land; above ROAD_REUSE: a little greedy). */
 const HEURISTIC = 1;
+/** Routing cost of the cells along a river (× their terrain's): roads keep off the banks. */
+const RIVER_BANK = 1.8;
 /** Routing cost of crossing a river where no road crosses it yet (a new bridge). */
 const RIVER_CROSSING = 12;
 /** Hand-drawn jitter: largest sideways offset (map units). */
@@ -463,6 +465,7 @@ function costGrid(map) {
     const ny = Math.ceil((Math.max(map.height, ...ysAll) - oy) / CELL);
     const cost = new Float32Array(nx * ny).fill(Infinity);
     const province = new Int32Array(nx * ny).fill(-1);
+    const bank = new Uint8Array(nx * ny);
     const gxOf = (x) => Math.floor((x - ox) / CELL);
     const gyOf = (y) => Math.floor((y - oy) / CELL);
     const centreOf = (gx, gy) => [ox + (gx + 0.5) * CELL, oy + (gy + 0.5) * CELL];
@@ -501,6 +504,23 @@ function costGrid(map) {
     for (const p of map.provinces) {
         if (p.terrain === 'range') continue;
         fill(p.polygon, p.terrain === 'sea' ? Infinity : (COST[p.terrain] ?? 1.5), p.id);
+    }
+    // River banks: the cells either side of a river border cost more, so
+    // roads cross a river and move on rather than run along it (crossing
+    // it again and again)
+    const rivers = riversOf(map).borders;
+    for (let k = 0; k < nx * ny; k++) {
+        const x = k % nx;
+        for (const n of [x + 1 < nx ? k + 1 : -1, k + nx < nx * ny ? k + nx : -1]) {
+            if (n < 0) continue;
+            const [a, b] = [province[k], province[n]];
+            if (a < 0 || b < 0 || a === b || !rivers.has(borderKey(a, b))) continue;
+            for (const c of [k, n])
+                if (cost[c] !== Infinity && !bank[c]) {
+                    bank[c] = 1;
+                    cost[c] *= RIVER_BANK;
+                }
+        }
     }
     // Lakes: impassable (water), like the sea
     for (const lake of riversOf(map).lakes) eachCellInside(lake.points, (k) => (cost[k] = Infinity));

@@ -33,11 +33,15 @@
     stroke-width: 1.5;
     stroke-linejoin: round;
     cursor: pointer;
-    transition: filter 0.12s;
 }
 
-.province:hover {
-    filter: brightness(1.15);
+/* The hovered province: a light veil over it (one shape that map.js moves
+   from province to province: no filter, no transition, so the browser only
+   redraws the two provinces, once) */
+.hover-shade {
+    fill: #fff;
+    fill-opacity: 0.18;
+    pointer-events: none;
 }
 
 .province.neighbour {
