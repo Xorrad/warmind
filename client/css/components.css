@@ -3014,6 +3014,30 @@ input[type='radio'] {
     display: none;
 }
 
+/* Culture view: culture names instead of the factions', and no faction
+   colour bands (the frontier's stays) */
+.culture-names {
+    pointer-events: none;
+}
+
+.culture-name {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 700;
+    letter-spacing: 0.45em;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    fill-opacity: 0.6;
+}
+
+.map:not(.culture-mode) .culture-names,
+.map.culture-mode .faction-names,
+.map.culture-mode .bands .band:not(.band-frontier),
+.map.culture-mode .foreign .band,
+.map.zoom-towns .culture-names {
+    display: none;
+}
+
 /* Rivers (wider downstream) and lakes */
 .water {
     pointer-events: none;
