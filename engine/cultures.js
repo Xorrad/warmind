@@ -83,7 +83,7 @@ export function applyCultures(seed, provinces, factions) {
     const rng = createRng(`${seed}:cultures`);
     const land = provinces.filter((p) => p.owner >= 0);
     const picked = rng.shuffle(CULTURES.list).slice(0, Math.min(CULTURES.perMap, CULTURES.list.length, land.length));
-    const cultures = picked.map((c, id) => ({ id, name: c.name, color: c.color }));
+    const cultures = picked.map((c, id) => ({ id, name: c.name, color: CULTURES.palette[id % CULTURES.palette.length] }));
 
     // Starts: as far apart as can be
     const dist = (a, b) => Math.hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]);

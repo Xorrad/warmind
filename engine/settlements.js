@@ -138,7 +138,9 @@ function generateSettlements(map) {
 
     // Settlements
     const settlements = [];
-    const used = new Set(map.provinces.map((p) => p.name));
+    // (maps with cultures: not a foreign country's name either; those
+    // endings are town endings in some cultures)
+    const used = new Set([...map.provinces.map((p) => p.name), ...(map.cultures ? foreignRing(map).countries.map((c) => c.name) : [])]);
     for (const p of land) {
         if (p.isCapital) {
             settlements.push({ at: p.center, kind: 'capital', province: p.id, name: p.name });
