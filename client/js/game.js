@@ -493,15 +493,20 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         const names = (ids) => ids.map((n) => map.provinces[n].name).join(', ');
         const terrain = TERRAINS[p.terrain];
         const rows = [];
+        // (maps from before cultures have none)
+        const culture = map.cultures?.[p.culture];
+        const cultureRow = culture ? [['Culture', [culture.name]]] : [];
         if (p.owner === -1) {
-            rows.push(['Terrain', [swatch(terrain.color), `${terrain.label} (impassable)`]], ['Borders', [names(p.borders)]]);
+            rows.push(['Terrain', [swatch(terrain.color), `${terrain.label} (impassable)`]], ...cultureRow, [
+                'Borders',
+                [names(p.borders)],
+            ]);
         } else {
             const owner = map.factions[p.owner];
-            rows.push(
-                ['Owner', [swatch(owner.color), owner.name]],
-                ['Terrain', [swatch(terrain.color), terrain.label]],
-                ['Neighbours', [names(p.neighbours)]],
-            );
+            rows.push(['Owner', [swatch(owner.color), owner.name]], ['Terrain', [swatch(terrain.color), terrain.label]], ...cultureRow, [
+                'Neighbours',
+                [names(p.neighbours)],
+            ]);
         }
         const here = unitsIn(campaign(), p.id);
         info.replaceChildren(

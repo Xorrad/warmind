@@ -345,7 +345,7 @@ const FOREIGN_LAND = '#ece2c8';
 const CONTENT_ID = 'map-content';
 
 /**
- * @typedef {'political'|'terrain'} MapMode
+ * @typedef {'political'|'terrain'|'culture'} MapMode
  */
 
 /**
@@ -371,6 +371,11 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     let borderLayer = el('g', { class: 'borders' });
     let bandLayer = el('g', { class: 'bands' });
     let nameLayer = el('g', { class: 'faction-names' });
+    /** Culture names, written the first time the culture view shows (null once written). */
+    let cultureLayer = el('g', { class: 'culture-names' });
+    let writeCultures = null;
+    /** Foreign land provinces, with their country's culture (for the culture view). */
+    let foreignLand = [];
 
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
@@ -400,7 +405,17 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     terrainToggle.setAttribute('aria-pressed', 'false');
     terrainToggle.append(terrainIcon());
     terrainToggle.addEventListener('click', () => setMode(mode === 'terrain' ? 'political' : 'terrain'));
-    (container.querySelector('.map-zoom') ?? container).prepend(terrainToggle);
+    // Culture view toggle (maps with cultures only)
+    const cultureToggle = document.createElement('button');
+    cultureToggle.type = 'button';
+    cultureToggle.className = 'map-terrain-toggle map-culture-toggle';
+    cultureToggle.title = 'Culture view';
+    cultureToggle.setAttribute('aria-label', 'Culture view');
+    cultureToggle.setAttribute('aria-pressed', 'false');
+    cultureToggle.hidden = true;
+    cultureToggle.append(cultureIcon());
+    cultureToggle.addEventListener('click', () => setMode(mode === 'culture' ? 'political' : 'culture'));
+    (container.querySelector('.map-zoom') ?? container).prepend(cultureToggle, terrainToggle);
 
     // Tooltip on hover (mouse only: touch has the province card)
     const tooltip = document.createElement('div');
@@ -468,6 +483,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         // Impassable provinces have no owner: always show their terrain
         // All seas are the same light blue (here and around the country)
         if (province.terrain === 'sea') return SEA;
+        // Culture view: the culture's colour, as muted
+        if (mode === 'culture' && terrain.passable) return atlasInk(map.cultures[province.culture].color);
         // Political view: the flat, muted colours of a printed atlas
         if (mode !== 'terrain' && terrain.passable) return atlasInk(map.factions[province.owner].color);
         // Ranges: hatched in the political view, peaks in the terrain view
@@ -560,8 +577,26 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         bandLayer = el('g', { class: 'bands' });
         nameLayer = el('g', { class: 'faction-names' });
         drawBorders();
+        // Culture names: written when the culture view first shows
+        cultureLayer = el('g', { class: 'culture-names' });
+        writeCultures = map.cultures
+            ? () => {
+                  writeCultures = null;
+                  const groups = map.cultures.map((c) => ({
+                      name: c.name,
+                      color: c.color,
+                      provinces: map.provinces.filter((p) => p.owner >= 0 && p.culture === c.id),
+                  }));
+                  cultureLayer.replaceChildren(...regionNames(groups, outlinesById, 'culture-name'));
+              }
+            : null;
+        const foreignDrawn = foreignLayer(foreign);
+        foreignLand = [...foreignDrawn.querySelectorAll('.foreign-land')].map((path, i) => ({
+            path,
+            culture: foreign.countries[foreign.cells.filter((c) => !c.sea)[i].country]?.culture,
+        }));
         content.append(
-            foreignLayer(foreign),
+            foreignDrawn,
             provinceLayer,
             hoverShade,
             waveLayer,
@@ -581,6 +616,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 foreign.cells.filter((c) => c.sea),
             ),
             nameLayer,
+            cultureLayer,
             markerLayer,
             targetLayer,
             effectLayer,
@@ -601,9 +637,11 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             }
             for (const [p, group] of ranges) group.replaceChildren(...mountainIcons(p, map.seed).childNodes);
         };
-        if (mode === 'terrain') drawIcons();
-        container.classList.toggle('terrain-mode', mode === 'terrain');
+        // (a map without cultures has no culture view)
+        cultureToggle.hidden = !map.cultures;
+        if (mode === 'culture' && !map.cultures) mode = 'political';
         svg.replaceChildren(fade.defs, content);
+        showMode();
         onSelect?.(null);
     }
 
@@ -780,18 +818,40 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             .join('');
         if (frontier) bands.push(el('path', { class: 'band band-frontier', d: frontier }));
         bandLayer.replaceChildren(...bands);
-        nameLayer.replaceChildren(...factionNames(map, outlinesById));
+        nameLayer.replaceChildren(
+            ...regionNames(
+                map.factions.map((f) => ({ name: f.name, color: f.color, provinces: map.provinces.filter((p) => p.owner === f.id) })),
+                outlinesById,
+                'faction-name',
+            ),
+        );
     }
 
-    /** Switch between political (owners) and terrain colouring. */
+    /** Switch between the political (owners), terrain and culture views. */
     function setMode(newMode) {
         mode = newMode;
-        // Terrain view: the hand-drawn terrain icons and waves (CSS)
+        showMode();
+        if (!map) return;
+        for (const p of map.provinces) paths.get(p.id).setAttribute('fill', fillFor(p));
+    }
+
+    /** The current view's classes, buttons, lazily drawn layers and foreign tints. */
+    function showMode() {
+        // Terrain view: the hand-drawn terrain icons and waves; culture
+        // view: culture names instead of the factions' (CSS)
         container.classList.toggle('terrain-mode', mode === 'terrain');
+        container.classList.toggle('culture-mode', mode === 'culture');
         terrainToggle.setAttribute('aria-pressed', String(mode === 'terrain'));
+        cultureToggle.setAttribute('aria-pressed', String(mode === 'culture'));
         if (!map) return;
         if (mode === 'terrain') drawIcons?.();
-        for (const p of map.provinces) paths.get(p.id).setAttribute('fill', fillFor(p));
+        if (mode === 'culture') writeCultures?.();
+        // Foreign land: tinted by its culture in the culture view
+        for (const { path, culture } of foreignLand) {
+            const fill = mode === 'culture' && culture !== undefined ? atlasInk(map.cultures[culture].color) : FOREIGN_LAND;
+            path.setAttribute('fill', fill);
+            path.setAttribute('stroke', fill);
+        }
     }
 
     /** Select a province (or null to clear) and highlight its neighbours. */
@@ -861,6 +921,8 @@ function tooltipContent(map, p, place, units) {
         line.append(swatch(owner.color), owner.name);
         out.push(line);
     }
+    const culture = map.cultures?.[p.culture];
+    if (culture) out.push(html('div', 'tip-culture', `${culture.name} culture`));
     if (place) {
         // The settlement's map sign, its name (styled as on the map), what it is
         const sign = { capital: '☆', town: '○', village: '•' }[place.kind];
@@ -904,6 +966,17 @@ function terrainIcon() {
         '<path d="M1 11.5L5.5 3.5L8.4 8.6L10 6.2L15 11.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>' +
         '<path d="M4.3 5.6L5.5 6.6L6.7 5.6" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>' +
         '<path d="M1.5 14.2q1.6-1.4 3.2 0t3.2 0t3.2 0t3.2 0" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>';
+    return icon;
+}
+
+/** The culture view's button: an open book. */
+function cultureIcon() {
+    const icon = document.createElementNS(SVG_NS, 'svg');
+    icon.setAttribute('viewBox', '0 0 16 16');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML =
+        '<path d="M8 4.2C6 3 3.4 2.9 1.4 3.5V13.2C3.4 12.6 6 12.8 8 14C10 12.8 12.6 12.6 14.6 13.2V3.5C12.6 2.9 10 3 8 4.2Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>' +
+        '<path d="M8 4.2V14M3.4 6h2.8M3.4 8.4h2.8M9.8 6h2.8M9.8 8.4h2.8" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round"/>';
     return icon;
 }
 
@@ -982,14 +1055,18 @@ function graticule(map, ring) {
 }
 
 /**
- * The factions' names, in spaced capitals, as on an atlas: each the largest
- * that lies entirely on its own faction's land (trying the provinces'
- * centres and a few angles), so none spills over another territory.
+ * Names of regions (the factions', the cultures'), in spaced capitals, as
+ * on an atlas: each the largest that lies entirely on its own region's
+ * land (trying the provinces' centres and a few angles), so none spills
+ * over another.
+ * @param {{ name: string, color: string, provinces: object[] }[]} groups
+ * @param {Map<number, [number, number][]>} outlines
+ * @param {string} className
  */
-function factionNames(map, outlines) {
+function regionNames(groups, outlines, className) {
     const out = [];
-    for (const f of map.factions) {
-        const own = map.provinces.filter((p) => p.owner === f.id);
+    for (const f of groups) {
+        const own = f.provinces;
         if (!own.length) continue;
         const polys = own.map((p) => {
             const poly = outlines.get(p.id) ?? p.polygon;
@@ -1032,7 +1109,7 @@ function factionNames(map, outlines) {
             }
         if (!best) continue;
         const label = el('text', {
-            class: 'faction-name',
+            class: className,
             x: best.x.toFixed(1),
             y: best.y.toFixed(1),
             'font-size': best.size.toFixed(1),

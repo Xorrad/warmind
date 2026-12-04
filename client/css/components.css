@@ -2570,6 +2570,11 @@ input[type='radio'] {
     color: var(--text-muted);
 }
 
+.tip-culture {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
 .tip-owner,
 .tip-place,
 .tip-unit {
@@ -3006,6 +3011,28 @@ input[type='radio'] {
 
 /* Faction names: hidden when zoomed in (town names take over) */
 .map.zoom-towns .faction-names {
+    display: none;
+}
+
+/* Culture view: culture names instead of the factions' (the factions'
+   and the foreign countries' border bands stay) */
+.culture-names {
+    pointer-events: none;
+}
+
+.culture-name {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-weight: 700;
+    letter-spacing: 0.45em;
+    text-anchor: middle;
+    dominant-baseline: middle;
+    fill-opacity: 0.6;
+}
+
+.map:not(.culture-mode) .culture-names,
+.map.culture-mode .faction-names,
+.map.zoom-towns .culture-names {
     display: none;
 }
 
