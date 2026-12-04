@@ -198,6 +198,101 @@ export const FACTIONS = [
 ];
 
 /** Syllables for generated province names. */
+/**
+ * Cultures of version 3 maps (see cultures.js): each map has `perMap` of
+ * them, in irregular regions independent of the factions. Names follow the
+ * local culture: a province, a town or a range is start + middle + end, a
+ * village start + end, a foreign country start + middle + one of `country`.
+ * `spread`: how much harder a culture spreads into a terrain (so mountains
+ * and hills tend to be cultural borders). A name that runs out of
+ * combinations falls back to a longer form (see cultures.js).
+ */
+export const CULTURES = {
+    perMap: 4,
+    spread: { mountains: 2.2, hills: 1.4, forest: 1.15 },
+    /** How much slower a culture spreads per share of the land it holds already (evens the regions out). */
+    crowding: 1.5,
+    /** Times each culture's start moves to the middle of its region before the regions grow again (evens them out too). */
+    relax: 3,
+    list: [
+        {
+            name: 'Haldic',
+            color: '#5b7fa6',
+            start: [
+                'Hald',
+                'Grim',
+                'Skar',
+                'Thor',
+                'Ulf',
+                'Vest',
+                'Brann',
+                'Sig',
+                'Rag',
+                'Hel',
+                'Ask',
+                'Frey',
+                'Bjor',
+                'Eid',
+                'Kvit',
+                'Lund',
+            ],
+            middle: ['', '', '', 'e', 'a', 's'],
+            end: ['heim', 'vik', 'stad', 'borg', 'fjord', 'dal', 'holm', 'by', 'nes', 'sund', 'havn', 'gard'],
+            country: ['land', 'mark', 'ia'],
+        },
+        {
+            name: 'Veskan',
+            color: '#a65b5b',
+            start: ['Vel', 'Kos', 'Zar', 'Mir', 'Bor', 'Rad', 'Dob', 'Vlad', 'Stan', 'Pol', 'Zvol', 'Kras', 'Ljub', 'Ostr', 'Grod', 'Bel'],
+            middle: ['', '', 'o', 'a', 'e', 'ov', 'en'],
+            end: ['grad', 'ov', 'ova', 'ice', 'sk', 'in', 'ava', 'ets', 'nik', 'ovo', 'any', 'itsa'],
+            country: ['ia', 'ovia', 'ania'],
+        },
+        {
+            name: 'Coranian',
+            color: '#b38a3c',
+            start: ['Val', 'Cor', 'Alt', 'Sant', 'Mont', 'Lor', 'Ser', 'Cam', 'Fior', 'Ver', 'Lucc', 'Ter', 'Aren', 'Mar', 'Pal', 'Ors'],
+            middle: ['', '', 'a', 'e', 'i', 'el', 'er', 'an'],
+            end: ['ena', 'ano', 'ia', 'era', 'ona', 'eto', 'ara', 'ino', 'ezza', 'aro', 'ento', 'olo'],
+            country: ['ia', 'aria', 'enza'],
+        },
+        {
+            name: 'Belmontais',
+            color: '#7a5ba6',
+            start: ['Bel', 'Beau', 'Ros', 'Mar', 'Fon', 'Char', 'Ver', 'Lun', 'Bres', 'Aub', 'Dor', 'Chal', 'Sauv', 'Cler', 'Rouv', 'Mont'],
+            middle: ['', '', 'e', 'a', 'il', 'en'],
+            end: ['ville', 'mont', 'court', 'ac', 'ay', 'eux', 'ignac', 'fort', 'val', 'champ', 'bourg', 'lieu'],
+            country: ['ie', 'ance', 'aine'],
+        },
+        {
+            name: 'Ashlander',
+            color: '#5b9a6e',
+            start: [
+                'Ash',
+                'Brad',
+                'Kings',
+                'Holl',
+                'Wex',
+                'Ald',
+                'Stan',
+                'Mill',
+                'Thorn',
+                'Wood',
+                'Brack',
+                'Ches',
+                'Dun',
+                'Elm',
+                'Har',
+                'Lang',
+            ],
+            middle: ['', '', '', 'e', 'ing', 'er'],
+            end: ['ford', 'ton', 'bury', 'ham', 'wick', 'ley', 'field', 'by', 'stead', 'worth', 'mouth', 'combe'],
+            country: ['land', 'shire', 'mark'],
+        },
+    ],
+};
+
+/** Name syllables of maps without cultures (versions 1 and 2). */
 export const NAME_PARTS = {
     start: [
         'Al',

@@ -23,12 +23,15 @@
  *  - 2: more cells, and only those inside an irregular, noise-shaped
  *    outline are the country; the others ("outside", dropped at step 8)
  *    are foreign lands, drawn around it (foreign.js). About as many
- *    provinces as version 1.
+ *    provinces as version 1;
+ *  - 3: as version 2, plus a culture per province, and every name in its
+ *    local culture (cultures.js, step 9).
  */
 
 import { Delaunay } from 'd3-delaunay';
 import { createRng, hashString } from './rng.js';
 import { MAP, FACTIONS, NAME_PARTS } from './config.js';
+import { applyCultures } from './cultures.js';
 
 /**
  * @typedef {[number, number]} Point
@@ -45,6 +48,7 @@ import { MAP, FACTIONS, NAME_PARTS } from './config.js';
  *   ids of the land provinces they touch.
  * @property {Point} center Centroid, used for labels and units.
  * @property {Point[]} polygon Outline (not closed: last point != first).
+ * @property {number} [culture] Version 3: index in GameMap.cultures.
  *
  * @typedef {object} Faction
  * @property {number} id
@@ -60,10 +64,11 @@ import { MAP, FACTIONS, NAME_PARTS } from './config.js';
  * @property {number} height
  * @property {Province[]} provinces
  * @property {Faction[]} factions
+ * @property {import('./cultures.js').Culture[]} [cultures] Version 3.
  */
 
 /** Generator version of new campaigns (see the file header). */
-export const MAP_VERSION = 2;
+export const MAP_VERSION = 3;
 
 /**
  * Generate a complete map. Same options => same map. Without `version`,
@@ -205,7 +210,11 @@ export function generateMap(options = {}) {
         capital: newId.get(capital),
     }));
 
-    return { seed, version, width: o.width, height: o.height, provinces: result, factions };
+    // 9. Version 3: cultures, and names in them (own random streams: the
+    // rest of the map is the same as version 2's)
+    const cultures = version >= 3 ? applyCultures(seed, result, factions) : undefined;
+
+    return { seed, version, width: o.width, height: o.height, provinces: result, factions, ...(cultures ? { cultures } : {}) };
 }
 
 /* ------------------------------------------------------------------ */
