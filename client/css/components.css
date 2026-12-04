@@ -2570,6 +2570,11 @@ input[type='radio'] {
     color: var(--text-muted);
 }
 
+.tip-culture {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
 .tip-owner,
 .tip-place,
 .tip-unit {

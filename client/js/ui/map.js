@@ -861,6 +861,8 @@ function tooltipContent(map, p, place, units) {
         line.append(swatch(owner.color), owner.name);
         out.push(line);
     }
+    const culture = map.cultures?.[p.culture];
+    if (culture) out.push(html('div', 'tip-culture', `${culture.name} culture`));
     if (place) {
         // The settlement's map sign, its name (styled as on the map), what it is
         const sign = { capital: '☆', town: '○', village: '•' }[place.kind];
