@@ -31,7 +31,7 @@
 
 import { Delaunay } from 'd3-delaunay';
 import { createRng } from './rng.js';
-import { NAME_PARTS } from './config.js';
+import { cultureName, namePartsOf } from './cultures.js';
 import { riversOf, borderKey } from './rivers.js';
 import { foreignRing } from './foreign.js';
 
@@ -138,7 +138,9 @@ function generateSettlements(map) {
 
     // Settlements
     const settlements = [];
-    const used = new Set(map.provinces.map((p) => p.name));
+    // (maps with cultures: not a foreign country's name either; those
+    // endings are town endings in some cultures)
+    const used = new Set([...map.provinces.map((p) => p.name), ...(map.cultures ? foreignRing(map).countries.map((c) => c.name) : [])]);
     for (const p of land) {
         if (p.isCapital) {
             settlements.push({ at: p.center, kind: 'capital', province: p.id, name: p.name });
@@ -146,7 +148,12 @@ function generateSettlements(map) {
         }
         const rng = createRng(`${map.seed}:settlements:${p.id}`);
         const kind = rng.next() < (TOWN_CHANCE[p.terrain] ?? 0.12) ? 'town' : 'village';
-        settlements.push({ at: spot(p, rng, settlements, grid), kind, province: p.id, name: placeName(rng, used, kind) });
+        settlements.push({
+            at: spot(p, rng, settlements, grid),
+            kind,
+            province: p.id,
+            name: placeName(rng, used, kind, namePartsOf(map, p.culture), Boolean(map.cultures)),
+        });
     }
     // Abroad: one in each foreign province next to the country
     for (const c of grid.foreignCells) {
@@ -158,7 +165,7 @@ function generateSettlements(map) {
             province: -1,
             foreign: true,
             cell: c.id,
-            name: placeName(rng, used, kind),
+            name: placeName(rng, used, kind, namePartsOf(map, foreignRing(map).countries[c.country]?.culture), Boolean(map.cultures)),
         });
     }
 
@@ -434,19 +441,13 @@ function generateSettlements(map) {
     return { settlements, roads, bridges, isAbroad };
 }
 
-/** A name for a town or village, in the style of the provinces'. */
-function placeName(rng, used, kind) {
-    for (let tries = 0; tries < 30; tries++) {
-        const name =
-            kind === 'village'
-                ? rng.pick(NAME_PARTS.start) + rng.pick(NAME_PARTS.end)
-                : rng.pick(NAME_PARTS.start) + rng.pick(NAME_PARTS.middle) + rng.pick(NAME_PARTS.end);
-        if (!used.has(name)) {
-            used.add(name);
-            return name;
-        }
-    }
-    return '';
+/**
+ * A name for a town or village, in the local culture. On maps with
+ * cultures, a village whose short names are all taken gets a longer one.
+ */
+function placeName(rng, used, kind, parts, cultured) {
+    const name = cultureName(rng, used, parts, kind === 'village' ? 'village' : 'place');
+    return name || !cultured ? name : cultureName(rng, used, parts, 'place');
 }
 
 /**

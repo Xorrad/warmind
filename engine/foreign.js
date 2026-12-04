@@ -26,7 +26,7 @@
 import { Delaunay } from 'd3-delaunay';
 import { createRng } from './rng.js';
 import { cellSites, jaggedCells } from './mapgen.js';
-import { NAME_PARTS } from './config.js';
+import { cultureName, namePartsOf } from './cultures.js';
 
 /** Width of the ring, as a share of the map's smaller side. */
 export const RING_SHARE = 0.45;
@@ -51,6 +51,7 @@ export const COUNTRY_COLORS = ['#8a6f9e', '#5f8f6f', '#b0784a', '#6a7fae', '#a65
  * @property {string} name
  * @property {string} color
  * @property {[number, number]|null} label Where to write its name (near the country), if anywhere.
+ * @property {number} [culture] Version 3 maps: index in GameMap.cultures (that of the map's province nearest it).
  *
  * @typedef {object} ForeignLands
  * @property {number} ring Width of the foreign lands around the map.
@@ -329,18 +330,21 @@ function shareOut(map, cells, rng, spacing, nationalSites) {
         const order = COUNTRY_COLORS.map((_, k) => COUNTRY_COLORS[(i + k) % COUNTRY_COLORS.length]);
         colours.push(order.find((col) => !taken.has(col) && !colours.includes(col)) ?? order.find((col) => !taken.has(col)) ?? order[0]);
     }
-    // Names, unlike the map's
+    // Cultures (version 3 maps): that of the province of the map nearest
+    // each country's seed, as cultures cross borders
+    const home = map.provinces.filter((p) => p.culture !== undefined && p.owner >= 0);
+    const cultureOf = (seed) =>
+        home.length
+            ? home.reduce((best, p) =>
+                  Math.hypot(p.center[0] - seed.center[0], p.center[1] - seed.center[1]) <
+                  Math.hypot(best.center[0] - seed.center[0], best.center[1] - seed.center[1])
+                      ? p
+                      : best,
+              ).culture
+            : undefined;
+    // Names, unlike the map's, in the country's culture
     const used = new Set([...map.provinces.map((p) => p.name), ...map.factions.map((f) => f.name)]);
-    const name = () => {
-        for (let t = 0; t < 30; t++) {
-            const n = rng.pick(NAME_PARTS.start) + rng.pick(NAME_PARTS.middle) + rng.pick(['ia', 'ania', 'ovia', 'land', 'mark', 'aria']);
-            if (!used.has(n)) {
-                used.add(n);
-                return n;
-            }
-        }
-        return '';
-    };
+    const name = (culture) => cultureName(rng, used, namePartsOf(map, culture), 'country');
     // Label: the middle of its provinces close to the country
     const toCountry = (c) => Math.min(...nationalSites.map(([x, y]) => Math.hypot(x - c.center[0], y - c.center[1])));
     return seeds.map((_, i) => {
@@ -348,7 +352,8 @@ function shareOut(map, cells, rng, spacing, nationalSites) {
         const label = close.length
             ? [close.reduce((s, c) => s + c.center[0], 0) / close.length, close.reduce((s, c) => s + c.center[1], 0) / close.length]
             : null;
-        return { name: name(), color: colours[i], label };
+        const culture = cultureOf(seeds[i]);
+        return { name: name(culture), color: colours[i], label, ...(culture !== undefined ? { culture } : {}) };
     });
 }
 
