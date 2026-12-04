@@ -3014,8 +3014,8 @@ input[type='radio'] {
     display: none;
 }
 
-/* Culture view: culture names instead of the factions', and no faction
-   colour bands (the frontier's stays) */
+/* Culture view: culture names instead of the factions' (the factions'
+   and the foreign countries' border bands stay) */
 .culture-names {
     pointer-events: none;
 }
@@ -3032,8 +3032,6 @@ input[type='radio'] {
 
 .map:not(.culture-mode) .culture-names,
 .map.culture-mode .faction-names,
-.map.culture-mode .bands .band:not(.band-frontier),
-.map.culture-mode .foreign .band,
 .map.zoom-towns .culture-names {
     display: none;
 }
