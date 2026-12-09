@@ -25,33 +25,14 @@
                     <small class="points-gain" data-points-gain></small>
                     <div class="points-popover" id="points-details" role="tooltip"></div>
                 </div>
-                <!-- Map prototype controls (temporary, will move to settings) -->
-                <div class="session-badge" id="session-badge" hidden>
-                    <span>Test session <strong data-session-name></strong></span>
-                    <span class="session-date" data-session-date></span>
-                    <button
-                        type="button"
-                        class="session-skip"
-                        data-session-skip
-                        title="Move the clock forward one day: the day is settled and the enemies play"
-                    >
-                        Skip day ⏭
-                    </button>
-                    <a data-session-reset href="#">Reset</a>
-                    <a data-session-exit href="#">Exit</a>
-                </div>
                 <span class="topbar-divider push" aria-hidden="true"></span>
+                <!-- The radio (radio.js): it plays the music -->
+                <div class="radio-slot" id="radio"></div>
                 <div class="campaign-date" aria-live="polite">
                     <small>Campaign turn <strong data-campaign-turn>1</strong></small>
                     <time data-campaign-date></time>
                 </div>
                 <span class="topbar-divider" aria-hidden="true"></span>
-                <div class="dev-controls" data-dev-only>
-                    <label>Seed <input id="seed" type="text" spellcheck="false" /></label>
-                    <button id="regenerate" type="button">Regenerate</button>
-                    <button id="random" type="button">Random</button>
-                </div>
-                <span class="topbar-divider" aria-hidden="true" data-dev-only></span>
                 <div class="user-menu">
                     <span class="save-status" data-save-status role="status" aria-live="polite"></span>
                     <span class="user-name" data-user-name></span>
@@ -162,11 +143,36 @@
                     </section>
                 </aside>
 
-                <main class="map-area">
-                    <div id="map" class="map"></div>
-                    <aside id="province-info" class="province-info" hidden></aside>
-                    <div class="notices" id="notices" role="status" aria-live="polite"></div>
-                </main>
+                <div class="map-column">
+                    <!-- Test session (?session=…) only: the map seed controls, the session's name, its clock, and
+                         links to reset or leave it; a bar of its own, so the top bar is the same as in a normal game -->
+                    <div class="debug-bar" data-dev-only>
+                        <div class="dev-controls" data-dev-only>
+                            <label>Seed <input id="seed" type="text" spellcheck="false" /></label>
+                            <button id="regenerate" type="button">Regenerate</button>
+                            <button id="random" type="button">Random</button>
+                        </div>
+                        <div class="session-badge" id="session-badge" hidden>
+                            <span>Test session <strong data-session-name></strong></span>
+                            <span class="session-date" data-session-date></span>
+                            <button
+                                type="button"
+                                class="session-skip"
+                                data-session-skip
+                                title="Move the clock forward one day: the day is settled and the enemies play"
+                            >
+                                Skip day ⏭
+                            </button>
+                            <a data-session-reset href="#">Reset</a>
+                            <a data-session-exit href="#">Exit</a>
+                        </div>
+                    </div>
+                    <main class="map-area">
+                        <div id="map" class="map"></div>
+                        <aside id="province-info" class="province-info" hidden></aside>
+                        <div class="notices" id="notices" role="status" aria-live="polite"></div>
+                    </main>
+                </div>
             </div>
 
             <!-- Mobile only: switch between the map and the task panels -->
@@ -247,9 +253,6 @@
             <div class="modal-body">
                 <div class="settings-head">
                     <h2 id="settings-dialog-title">Settings</h2>
-                    <div class="modal-actions">
-                        <button type="button" class="secondary" data-settings-close>Done</button>
-                    </div>
                 </div>
 
                 <section class="settings-section" aria-labelledby="settings-sound">
@@ -257,12 +260,20 @@
                     <label class="field">
                         <span>Music volume <output data-volume="music"></output></span>
                         <input name="music" type="range" min="0" max="100" step="5" />
-                        <small class="hint">No music yet: it will play at this volume.</small>
+                        <small class="hint" data-music-hint>No music yet.</small>
+                    </label>
+                    <label class="check">
+                        <input name="musicInBackground" type="checkbox" />
+                        <span
+                            >Keep playing in the background<small class="hint"
+                                >When you switch to another tab or minimise the window.</small
+                            ></span
+                        >
                     </label>
                     <label class="field">
                         <span>Sound effects volume <output data-volume="effects"></output></span>
                         <input name="effects" type="range" min="0" max="100" step="5" />
-                        <small class="hint">The pen crossing tasks out. Kept on this device.</small>
+                        <small class="hint">Buttons, tasks, orders to your units and battles. Kept on this device.</small>
                     </label>
                 </section>
 
@@ -299,6 +310,10 @@
                         <button type="submit" class="menu-btn danger">Delete my account</button>
                     </form>
                 </section>
+
+                <div class="modal-actions settings-foot">
+                    <button type="button" class="secondary" data-settings-close>Done</button>
+                </div>
             </div>
         </dialog>
 

@@ -67,6 +67,15 @@
 
 /* ---------- Body: task side panel + map ---------- */
 
+/* The map, under the test session bar when there is one (the map sizes
+   itself to what is left: map-frame.js measures .map-area) */
+.map-column {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+}
+
 .body {
     display: grid;
     grid-template-columns: minmax(280px, 345px) minmax(0, 1fr);
@@ -108,8 +117,15 @@
         margin: 6px 6px 2px;
     }
 
-    .session-badge {
+    .debug-bar {
+        justify-content: center;
+        margin: 4px 6px 0;
+    }
+
+    .session-badge,
+    .debug-bar .dev-controls {
         flex-wrap: wrap;
+        justify-content: center;
         white-space: normal;
     }
 
@@ -124,7 +140,7 @@
         padding-bottom: 72px;
     }
 
-    .app.show-tasks .map-area {
+    .app.show-tasks .map-column {
         display: none;
     }
 
