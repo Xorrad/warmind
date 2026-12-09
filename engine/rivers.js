@@ -23,6 +23,7 @@
 
 import { createRng } from './rng.js';
 import { foreignRing, withFrontier } from './foreign.js';
+import { mapKey } from './mapgen.js';
 
 /** Rivers per land province (about one for 15), and their spacing (map units). */
 const RIVERS_PER_PROVINCE = 1 / 15;
@@ -80,7 +81,7 @@ const cache = new Map();
  * @returns {Rivers}
  */
 export function riversOf(map) {
-    const key = `${map.seed}|${map.version}|${map.width}x${map.height}|${map.provinces.length}`;
+    const key = mapKey(map);
     if (!cache.has(key)) {
         if (cache.size > 8) cache.delete(cache.keys().next().value);
         cache.set(key, generateRivers(map));

@@ -55,7 +55,8 @@
                 <div class="user-menu">
                     <span class="save-status" data-save-status role="status" aria-live="polite"></span>
                     <span class="user-name" data-user-name></span>
-                    <button type="button" class="logout" data-logout>Log out</button>
+                    <button type="button" class="menu-btn" data-settings-open aria-haspopup="dialog">Settings</button>
+                    <button type="button" class="menu-btn" data-logout>Log out</button>
                 </div>
             </header>
 
@@ -238,6 +239,98 @@
                 <div class="modal-actions">
                     <button type="submit" value="cancel" class="secondary" data-confirm-cancel>Cancel</button>
                     <button type="submit" value="confirm" class="primary danger" data-confirm-ok>Confirm</button>
+                </div>
+            </form>
+        </dialog>
+
+        <dialog class="modal settings" id="settings-dialog" aria-labelledby="settings-dialog-title">
+            <div class="modal-body">
+                <h2 id="settings-dialog-title">Settings</h2>
+
+                <section class="settings-section" aria-labelledby="settings-sound">
+                    <h3 id="settings-sound">Sound</h3>
+                    <label class="field">
+                        <span>Music volume <output data-volume="music"></output></span>
+                        <input name="music" type="range" min="0" max="100" step="5" />
+                        <small class="hint">No music yet: it will play at this volume.</small>
+                    </label>
+                    <label class="field">
+                        <span>Sound effects volume <output data-volume="effects"></output></span>
+                        <input name="effects" type="range" min="0" max="100" step="5" />
+                        <small class="hint">The pen crossing tasks out. Kept on this device.</small>
+                    </label>
+                </section>
+
+                <section class="settings-section" aria-labelledby="settings-account">
+                    <h3 id="settings-account">Account</h3>
+                    <div class="settings-row">
+                        <div>
+                            <strong>Reset account</strong>
+                            <small class="hint">Start over: your tasks, points and campaign are wiped, then you set up a new game.</small>
+                        </div>
+                        <button type="button" class="menu-btn" data-reset>Reset</button>
+                    </div>
+                    <div class="settings-row">
+                        <div>
+                            <strong>Delete account</strong>
+                            <small class="hint">Your account and everything in it are deleted for good.</small>
+                        </div>
+                        <button type="button" class="menu-btn danger" data-delete-open>Delete</button>
+                    </div>
+                    <form class="settings-delete" data-delete-form hidden novalidate>
+                        <label class="field">
+                            <span>Confirm with your password</span>
+                            <input name="password" type="password" autocomplete="current-password" required />
+                            <small class="error" data-error="password"></small>
+                        </label>
+                        <button type="submit" class="menu-btn danger">Delete my account</button>
+                    </form>
+                </section>
+
+                <div class="modal-actions">
+                    <button type="button" class="primary" data-settings-close>Done</button>
+                </div>
+            </div>
+        </dialog>
+
+        <dialog class="modal new-game" id="new-game-dialog" aria-labelledby="new-game-dialog-title">
+            <form method="dialog" novalidate>
+                <h2 id="new-game-dialog-title">New campaign</h2>
+                <div class="new-game-body">
+                    <div class="new-game-fields">
+                        <div class="field">
+                            <label for="new-game-seed">Map seed</label>
+                            <div class="seed-row">
+                                <input id="new-game-seed" name="seed" type="text" maxlength="40" spellcheck="false" autocomplete="off" />
+                                <button type="button" class="menu-btn" data-ng-random title="Roll a random seed">Random</button>
+                            </div>
+                            <small class="error" data-error="seed"></small>
+                        </div>
+                        <fieldset class="field segmented" data-ng-sizes>
+                            <legend>Map size</legend>
+                        </fieldset>
+                        <label class="field">
+                            <span>Factions <output data-ng-factions></output></span>
+                            <input name="factions" type="range" step="1" />
+                            <small class="hint">Yours included.</small>
+                        </label>
+                        <fieldset class="field segmented" data-ng-difficulties>
+                            <legend>Difficulty</legend>
+                            <small class="hint">The enemies' starting points: ×1, ×2 or ×3.</small>
+                        </fieldset>
+                        <fieldset class="field segmented" data-ng-placements>
+                            <legend>Starting units</legend>
+                            <small class="hint" data-ng-placement-hint></small>
+                        </fieldset>
+                    </div>
+                    <figure class="new-game-preview">
+                        <svg data-ng-preview role="img" aria-label="Preview of the map"></svg>
+                        <figcaption data-ng-caption></figcaption>
+                    </figure>
+                </div>
+                <div class="modal-actions">
+                    <button type="submit" value="cancel" formnovalidate class="secondary" data-ng-cancel>Cancel</button>
+                    <button type="submit" value="start" class="primary">Start campaign</button>
                 </div>
             </form>
         </dialog>

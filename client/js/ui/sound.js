@@ -4,8 +4,11 @@
  * A pen on paper is a band of noise (the nib scratching the fibres) whose
  * loudness wobbles with the hand. The context is created on the first
  * click (browsers only allow sound after a user gesture). They are kept
- * quiet: a cue, not a sound effect.
+ * quiet: a cue, not a sound effect, and follow the sound effects volume of
+ * the settings.
  */
+
+import { prefs } from '../prefs.js';
 
 let ctx = null;
 let noise = null;
@@ -31,6 +34,8 @@ function audio() {
  * @param {number} volume 0 to 1.
  */
 function stroke(duration, pitch, volume) {
+    volume *= prefs.get().effects;
+    if (volume <= 0.001) return;
     const ac = audio();
     if (!ac) return;
     if (ac.state === 'suspended') ac.resume();
@@ -63,7 +68,7 @@ function stroke(duration, pitch, volume) {
     source.start(t, Math.random(), duration + 0.05);
 }
 
-/** Crossing a task out: one stroke across the title. */
+/** Crossing a task out: one stroke across the title (also the sample of the volume setting). */
 export function playCrossOut() {
     stroke(0.55, 1900, 0.5);
 }

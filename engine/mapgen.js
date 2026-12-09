@@ -62,6 +62,7 @@ import { applyCultures } from './cultures.js';
  * @property {number} version Generator version (see the file header).
  * @property {number} width
  * @property {number} height
+ * @property {number} cellCount Voronoi cells it was made of (before seas merged).
  * @property {Province[]} provinces
  * @property {Faction[]} factions
  * @property {import('./cultures.js').Culture[]} [cultures] Version 3.
@@ -214,12 +215,28 @@ export function generateMap(options = {}) {
     // rest of the map is the same as version 2's)
     const cultures = version >= 3 ? applyCultures(seed, result, factions) : undefined;
 
-    return { seed, version, width: o.width, height: o.height, provinces: result, factions, ...(cultures ? { cultures } : {}) };
+    return {
+        seed,
+        version,
+        width: o.width,
+        height: o.height,
+        cellCount: o.provinceCount,
+        provinces: result,
+        factions,
+        ...(cultures ? { cultures } : {}),
+    };
 }
 
 /* ------------------------------------------------------------------ */
 /* Geometry helpers                                                    */
 /* ------------------------------------------------------------------ */
+
+/**
+ * Key of a generated map, for caching what is worked out from it: the same
+ * key is the same map.
+ * @param {GameMap} map
+ */
+export const mapKey = (map) => `${map.seed}|${map.version}|${map.width}x${map.height}|${map.cellCount}|${map.factions.length}`;
 
 /** Options of a map, with the defaults of its version. */
 function mapOptions(options) {

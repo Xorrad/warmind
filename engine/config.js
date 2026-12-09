@@ -195,7 +195,41 @@ export const FACTIONS = [
     { name: 'Northern Coalition', color: '#5c8f4a' },
     { name: 'Free Army', color: '#7b5aa6' },
     { name: 'Southern Directorate', color: '#3a9a9a' },
+    { name: "Workers' Militia", color: '#c0698f' },
+    { name: 'Eastern Assembly', color: '#8a7f3c' },
 ];
+
+/**
+ * New game options (the new game menu). A campaign keeps its own in
+ * `campaign.setup`; campaigns from before the menu have none and play with
+ * `defaults` (the map they always had).
+ *  - sizes: `scale` multiplies the number of provinces; the map grows with
+ *    it (by its square root on each side), so provinces keep their size;
+ *  - factions: how many factions share the country (the player's included);
+ *  - difficulties: the enemy factions start with startingPoints ×
+ *    `multiplier` action points;
+ *  - placements: where the starting units stand, besides the capital (see
+ *    deployUnits()).
+ */
+export const SETUP = {
+    sizes: {
+        small: { label: 'Small', scale: 0.6 },
+        medium: { label: 'Medium', scale: 1 },
+        large: { label: 'Large', scale: 1.5 },
+    },
+    factions: { min: 2, max: 8 },
+    difficulties: {
+        easy: { label: 'Easy', multiplier: 1 },
+        medium: { label: 'Medium', multiplier: 2 },
+        hard: { label: 'Hard', multiplier: 3 },
+    },
+    startingPoints: 10,
+    placements: {
+        cities: { label: 'Main cities', hint: 'A regiment in every town of the faction.' },
+        frontline: { label: 'Frontline', hint: 'A regiment on every province bordering another faction.' },
+    },
+    defaults: { size: 'medium', factions: 5, difficulty: 'easy', placement: 'cities' },
+};
 
 /** Syllables for generated province names. */
 /**

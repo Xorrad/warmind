@@ -34,6 +34,7 @@ import { createRng } from './rng.js';
 import { cultureName, namePartsOf } from './cultures.js';
 import { riversOf, borderKey } from './rivers.js';
 import { foreignRing } from './foreign.js';
+import { mapKey } from './mapgen.js';
 
 /** Chance that a province's settlement is a town (else a village), by terrain. */
 const TOWN_CHANCE = { plains: 0.2, city: 0.6, forest: 0.12, hills: 0.12, mountains: 0.06 };
@@ -118,7 +119,7 @@ const cache = new Map();
  * @returns {{ settlements: Settlement[], roads: Road[], bridges: Set<string>, isAbroad: (pt: [number, number]) => boolean }}
  */
 export function settlementsOf(map) {
-    const key = `${map.seed}|${map.version}|${map.width}x${map.height}|${map.provinces.length}`;
+    const key = mapKey(map);
     if (!cache.has(key)) {
         if (cache.size > 8) cache.delete(cache.keys().next().value);
         cache.set(key, generateSettlements(map));

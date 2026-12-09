@@ -26,7 +26,7 @@ const KINDS = [
     },
     {
         selector:
-            '.action, .map-zoom button, .map-terrain-toggle, .modal-actions button, .shortcuts button, .dev-controls button, .logout, .session-skip, .auth-form button.primary, .auth-tabs button, .view-toggle, .count, .gain-badge, .streak-badge, .save-status',
+            '.action, .map-zoom button, .map-terrain-toggle, .modal-actions button, .shortcuts button, .dev-controls button, .menu-btn, .session-skip, .auth-form button.primary, .auth-tabs button, .view-toggle, .count, .gain-badge, .streak-badge, .save-status',
         amplitude: 1.6,
         step: 6,
         corner: 3,

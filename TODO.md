@@ -20,8 +20,8 @@
 - [ ] Units on the border when on frontline.
 - [ ] Highlight frontline borders.
 - [ ] Make cities small enclaved provinces.
-- [ ] Add more cities.
-- [ ] Longer mountain ranges.
+- [x] Add more cities.
+- [x] Longer mountain ranges.
 - [ ] Error messages (e.g. invalid values when creating or editing tasks).
 - [ ] Close popups when clicking aside.
 - [ ] Custom popup for delete confirmation (instead of alert).
@@ -29,7 +29,7 @@
 - [ ] cannot scroll down in daily report.
 - [ ] Sound effects / Music
 - [ ] Estimated points tooltip always drawn above UI (currently sit behind buttons "regenerate", "random"...).
-- [ ] Overhaul ui style.
+- [x] Overhaul ui style.
   - [x] Use different font such as (e.g. Old Newspaper Types).
   - [x] Paper sheet styled sections (e.g. [](docs/example_textures/archive1.jpg)).
   - [x] Crossout/strikethrough animation when checking a task.
@@ -43,22 +43,20 @@
   - [x] Remove bottom-right unit popup.
   - [x] Make the app global background a dark spruce wooden table, behind the map.
   - [x] Move province info popup to top-right.
-- [ ] Overhaul map style.
+- [x] Overhaul map style.
   - [x] Make map zoomable.
   - [x] Add padding around the map.
   - [x] Put the map on a virtual table.
   - [x] Compass and ruler.
-  - [ ] Change action buttons to medal pins and move them to bottom-center of the map.
   - [x] Fictional longitude and latitude.
   - [x] Necesserarily only one city/village per province.
   - [x] transparent inside second-tier road.
   - [x] large cities are represented by black hollow circle (no star), faction capital cities are rep by an hollow black star.
   - [x] Large cities name are in uppercase bold no italic, whereas smaller cities are capitalized and italic.
-  - [ ] Make outside foreign provinces into several countries just for visual => no inner provinces borders, only national borders shown.
-  - [ ] Add fictionnal cities to neighbouring foreign provinces, and extend the road network to connect with those.
+  - [x] Make outside foreign provinces into several countries just for visual => no inner provinces borders, only national borders shown.
+  - [x] Add fictionnal cities to neighbouring foreign provinces, and extend the road network to connect with those.
   - [x] remove blur glowing effect from impassable mountain ranges icons.
   - [x] custom hovering tooltip (province name, city, troops count...)
   - [x] Add small jitter to roads, without changing the overall direction.
   - [x] toggle to show terrain view (forest, mountains, hills, waves etc... icons).
   - [x] Make rivers follow provinces borders (or resp.), so that rivers without a road cannot be crossed (or require twice more movement points).
-  - [ ] 

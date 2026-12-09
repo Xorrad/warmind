@@ -67,10 +67,13 @@ warmind/
 │           ├── tasks.js      # Todo / Streaks / Completed panels
 │           ├── map.js        # SVG rendering, selection, highlights
 │           ├── actions.js    # action bar (bottom right)
-│           └── modals.js     # add task, settings, attack confirm…
+│           ├── modals.js     # add task, confirmations
+│           ├── settings.js   # settings popup: volumes, reset / delete account
+│           └── new-game.js   # new game menu, with the map preview
 ├── engine/                   # PURE logic, run in the browser (and the tests)
 │   ├── rng.js                # seeded random
 │   ├── mapgen.js             # Voronoi provinces, terrain, adjacency, factions
+│   ├── setup.js              # new game options → map options, starting campaign
 │   ├── points.js             # daily points from tasks
 │   ├── units.js              # merge / split / strengthen
 │   ├── combat.js             # battle resolution

@@ -141,7 +141,10 @@ export function playDay(campaign, map, day) {
     for (const faction of map.factions) {
         if (faction.isPlayer || ownedProvinces(campaign, map, faction.id).length === 0) continue;
         const income = aiIncome(campaign, map, faction.id);
-        const saved = Math.min((campaign.ai?.[faction.id] ?? 0) + income, income * AI.maxSavingsDays);
+        // Savings stop at maxSavingsDays of income (a larger bank, like the
+        // starting points of a hard game, is kept but does not grow)
+        const bank = campaign.ai?.[faction.id] ?? 0;
+        const saved = Math.max(bank, Math.min(bank + income, income * AI.maxSavingsDays));
         const rested = refreshMoves(campaign, (u) => u.faction === faction.id);
         campaign = playFaction({ ...rested, ai: { ...rested.ai, [faction.id]: saved } }, map, faction.id).campaign;
     }

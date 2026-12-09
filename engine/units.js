@@ -160,16 +160,22 @@ export function addUnit(campaign, fields) {
 }
 
 /**
- * Starting units of every faction: a group on the capital, then one per
- * UNITS.provincesPerUnit provinces, on border provinces first (of
- * UNITS.start battalions each). Deterministic for a given map.
+ * Starting units of every faction: a group of UNITS.start.capitalBattalions
+ * on its capital, then groups of UNITS.start.battalions placed by `placement`:
+ *  - 'cities': on every one of its `cities` (province ids of the towns);
+ *  - 'frontline': on every province touching another faction's land;
+ *  - default (campaigns from before the new game menu): one per
+ *    UNITS.provincesPerUnit provinces, on border provinces first.
+ * Deterministic for a given map.
  * @param {import('./mapgen.js').GameMap} map
+ * @param {{ placement?: 'cities'|'frontline', cities?: number[] }} [options]
  * @returns {Campaign}
  */
-export function deployUnits(map) {
+export function deployUnits(map, { placement, cities = [] } = {}) {
     const rng = createRng(`${map.seed}:units`);
     const { start } = UNITS;
     let campaign = { seed: map.seed, units: [], nextId: 1, numbers: {}, owners: map.provinces.map((p) => p.owner), battles: 0, log: [] };
+    const towns = new Set(cities);
 
     for (const faction of map.factions) {
         const owned = map.provinces.filter((p) => p.owner === faction.id);
@@ -187,9 +193,14 @@ export function deployUnits(map) {
 
         const isFront = (p) => p.neighbours.some((n) => map.provinces[n].owner !== faction.id);
         const others = owned.filter((p) => p.id !== faction.capital);
-        const candidates = [...rng.shuffle(others.filter(isFront)), ...rng.shuffle(others.filter((p) => !isFront(p)))];
-        const extra = Math.min(Math.floor(owned.length / UNITS.provincesPerUnit), candidates.length);
-        for (const p of candidates.slice(0, extra)) deploy(p.id, start.battalions);
+        let chosen;
+        if (placement === 'cities') chosen = others.filter((p) => towns.has(p.id));
+        else if (placement === 'frontline') chosen = others.filter(isFront);
+        else {
+            const candidates = [...rng.shuffle(others.filter(isFront)), ...rng.shuffle(others.filter((p) => !isFront(p)))];
+            chosen = candidates.slice(0, Math.min(Math.floor(owned.length / UNITS.provincesPerUnit), candidates.length));
+        }
+        for (const p of chosen) deploy(p.id, start.battalions);
     }
     return campaign;
 }

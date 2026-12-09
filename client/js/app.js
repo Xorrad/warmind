@@ -3,13 +3,15 @@
  * tasks, units, daily settlement.
  *
  * The game is saved on the server (store.js). Each campaign has its own
- * map seed, saved with it. Test sessions (?session=...) stay in the
- * browser and also accept a ?seed=... and the seed controls of the top
- * bar, which would wipe a real campaign.
+ * map seed and options (setup.js), saved with it; without a campaign (a new
+ * account, or after a reset), the new game menu opens first. Test sessions
+ * (?session=...) stay in the browser and also accept a ?seed=... and the
+ * seed controls of the top bar, which would wipe a real campaign.
  */
 
-import { generateMap, MAP_VERSION } from '/engine/mapgen.js';
-import { deployUnits, ownedMap } from '/engine/units.js';
+import { generateMap } from '/engine/mapgen.js';
+import { ownedMap } from '/engine/units.js';
+import { newMapOptions, mapOptionsOf, newCampaign } from '/engine/setup.js';
 import { settleGame } from '/engine/turn.js';
 import { createMapView } from './ui/map.js';
 import { foreignRing } from '/engine/foreign.js';
@@ -21,11 +23,13 @@ import { createDispatchDialog } from './ui/dispatch.js';
 import { h } from './ui/dom.js';
 import { createNotices } from './ui/notices.js';
 import { currentUser } from './user.js';
-import { logout } from './api.js';
+import { logout, resetSave, deleteAccount } from './api.js';
 import { renderVersion, renderPoints, setupPointsPopover } from './ui/topbar.js';
 import { renderTasks, setupPanelToggles } from './ui/tasks.js';
 import { createTaskDialog, createConfirmDialog, closeOnBackdrop } from './ui/modals.js';
-import { store, session, saveStatus } from './store.js';
+import { createSettingsDialog } from './ui/settings.js';
+import { createNewGameDialog, randomSeed } from './ui/new-game.js';
+import { store, session, saveStatus, stopSaving } from './store.js';
 import { now as clockNow, canSkip, skipDays, skippedDays } from './clock.js';
 import { createTask, updateTask, toggleDone, isDoneToday, dayKey } from '/engine/tasks.js';
 import { estimateToday, completionGains } from '/engine/tick.js';
@@ -69,37 +73,33 @@ const breathe = () => new Promise((resolve) => requestAnimationFrame(() => setTi
 let loading = 0;
 
 /**
- * Load the map of a seed. The page (top bar, tasks) shows first; the map's
- * lands, rivers and roads take a while (about a second) and are worked out
- * in steps, the browser free to paint and answer in between.
+ * Show a map: the campaign's (`setup` null), or a new one for a new
+ * campaign with these options. The page (top bar, tasks) shows first; the
+ * map's lands, rivers and roads take a while (about a second) and are
+ * worked out in steps, the browser free to paint and answer in between. A
+ * new campaign starts once they are known (its units may stand in towns).
+ * @param {object} options For generateMap().
+ * @param {import('/engine/setup.js').Setup|null} [setup]
  */
-async function load(seed) {
+async function load(options, setup = null) {
     const run = ++loading;
-    seedInput.value = seed;
+    seedInput.value = options.seed;
     if (session) {
         // Test sessions: keep the seed in the URL so a map can be shared
         const url = new URL(location.href);
-        url.searchParams.set('seed', seed);
+        url.searchParams.set('seed', options.seed);
         history.replaceState(null, '', url);
     }
 
-    // A campaign keeps the generator version it started with (its map must
-    // not change); a new one gets the current version
-    const existing = store.get().campaign;
-    const keep = existing?.seed === String(seed);
-    const version = keep ? (existing.mapVersion ?? 1) : MAP_VERSION;
-    baseMap = generateMap({ seed, version });
+    baseMap = generateMap(options);
     map = null;
     mapCampaign = null;
     game.reset();
-    // Units and owners belong to a map: start a new campaign for a new seed
-    if (!keep) {
-        store.update((s) => ({ ...s, campaign: { ...deployUnits(baseMap), mapVersion: version, startedOn: dayKey(clockNow()) } }));
-    } else if (!store.get().campaign.startedOn) {
-        // Campaigns saved before turns were counted start counting today
+    // Campaigns saved before turns were counted start counting today
+    if (!setup && !store.get().campaign.startedOn) {
         store.update((s) => ({ ...s, campaign: { ...s.campaign, startedOn: dayKey(clockNow()) } }));
     }
-    syncMap();
+    if (!setup) syncMap();
     renderAll();
     const mapEl = document.getElementById('map');
     mapEl.classList.add('drawing');
@@ -110,12 +110,22 @@ async function load(seed) {
     }
     await breathe();
     if (run !== loading) return;
+    // Units and owners belong to a map: a new campaign for a new map
+    if (setup) {
+        store.update((s) => ({ ...s, campaign: newCampaign(baseMap, setup, dayKey(clockNow())) }));
+        syncMap();
+    }
     view.render(map);
     mapEl.classList.remove('drawing');
     settle();
     renderAll();
     game.refresh();
 }
+
+/** Go on with the saved campaign. */
+const resume = () => load(mapOptionsOf(store.get().campaign));
+/** Start a new campaign (it replaces the current one). */
+const startCampaign = (seed, setup) => load(newMapOptions(seed, setup), setup);
 
 /* ---------- Tasks ---------- */
 
@@ -326,10 +336,12 @@ viewToggle.addEventListener('click', () => {
     viewToggle.textContent = open ? 'Map' : 'Tasks';
 });
 
-document.getElementById('regenerate').addEventListener('click', () => load(seedInput.value.trim() || 'warmind'));
-document.getElementById('random').addEventListener('click', () => load(Math.random().toString(36).slice(2, 8)));
+// (test sessions: a new campaign with the same options on another map)
+const regenerate = (seed) => startCampaign(seed, store.get().campaign?.setup ?? {});
+document.getElementById('regenerate').addEventListener('click', () => regenerate(seedInput.value.trim() || 'warmind'));
+document.getElementById('random').addEventListener('click', () => regenerate(randomSeed()));
 seedInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') load(seedInput.value.trim() || 'warmind');
+    if (e.key === 'Enter') regenerate(seedInput.value.trim() || 'warmind');
 });
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) game.clear();
@@ -363,7 +375,44 @@ saveStatus.subscribe((s) => {
 // Seed controls: test sessions only (they would start a new campaign)
 for (const el of document.querySelectorAll('[data-dev-only]')) el.hidden = !session;
 
-// The campaign's own seed; a new campaign gets a random one
-const randomSeed = () => Math.random().toString(36).slice(2, 8);
-const savedSeed = store.get().campaign?.seed;
-load(session ? new URLSearchParams(location.search).get('seed') || savedSeed || 'warmind' : savedSeed || randomSeed());
+/* ---------- Settings and new games ---------- */
+
+const newGame = createNewGameDialog(document.getElementById('new-game-dialog'), startCampaign);
+
+const settings = createSettingsDialog(document.getElementById('settings-dialog'), {
+    async onReset() {
+        const yes = await askConfirm({
+            title: 'Reset account',
+            message: 'Your tasks, points and campaign will be wiped for good, and you will set up a new game.',
+            confirm: 'Reset',
+            danger: true,
+        });
+        if (!yes) return;
+        try {
+            if (!session) await resetSave();
+        } catch (err) {
+            notify(err.message, 'error', 'Could not reset');
+            return;
+        }
+        stopSaving();
+        // Start again from nothing: the new game menu opens
+        const url = new URL(location.href);
+        url.searchParams.delete('seed');
+        location.replace(url);
+    },
+    async onDelete(password) {
+        if (!password) throw new Error('Type your password.');
+        await deleteAccount(password);
+        stopSaving();
+        location.replace('/login/');
+    },
+});
+document.querySelector('[data-settings-open]').addEventListener('click', () => settings.open());
+
+// The saved campaign; none (a new account, or after a reset): the new game
+// menu. Test sessions may name a seed (?seed=): a campaign on it.
+const saved = store.get().campaign;
+const urlSeed = session ? new URLSearchParams(location.search).get('seed') : null;
+if (saved && (!urlSeed || urlSeed === saved.seed)) resume();
+else if (urlSeed) startCampaign(urlSeed, saved?.setup ?? {});
+else newGame.open({ required: true, seed: randomSeed() });

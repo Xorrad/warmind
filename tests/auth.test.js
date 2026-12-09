@@ -139,6 +139,30 @@ describe('auth API', () => {
         expect((await c.post('/api/auth/login', '{bad json')).status).toBe(400);
     });
 
+    it('deletes an account (with its password) and its save and sessions, never another', async () => {
+        const c = srv.client();
+        const other = srv.client();
+        await register(c, 'leaving');
+        await register(other, 'staying');
+        const second = srv.client();
+        await second.post('/api/auth/login', { username: 'leaving', password: 'correct horse battery', website: '' });
+        await c.post('/api/save', { data: { tasks: [], ledger: { balance: 0, settledThrough: null }, campaign: null }, version: 0 });
+
+        expect((await srv.client().post('/api/auth/delete', { password: 'correct horse battery' })).status).toBe(401);
+        const wrong = await c.post('/api/auth/delete', { password: 'wrong' });
+        expect(wrong.status).toBe(403);
+        expect((await c.get('/api/auth/me')).status).toBe(200);
+
+        expect((await c.post('/api/auth/delete', { password: 'correct horse battery' })).status).toBe(204);
+        expect((await c.get('/api/auth/me')).status).toBe(401);
+        expect((await second.get('/api/auth/me')).status).toBe(401);
+        expect(srv.db.prepare("SELECT COUNT(*) AS n FROM users WHERE username = 'leaving'").get().n).toBe(0);
+        expect(srv.db.prepare('SELECT COUNT(*) AS n FROM saves').get().n).toBe(0);
+        expect((await other.get('/api/auth/me')).body.user.username).toBe('staying');
+        // The name is free again
+        expect((await register(srv.client(), 'leaving')).status).toBe(201);
+    });
+
     it('answers 404 for unknown routes and methods', async () => {
         expect((await srv.client().get('/api/nope')).status).toBe(404);
         expect((await srv.client().get('/api/auth/login')).status).toBe(404);
