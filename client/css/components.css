@@ -320,9 +320,33 @@
     color: var(--text-muted);
 }
 
-/* ---------- Test session badge (top bar) ---------- */
+/* ---------- Test session bar ----------
+   A slim sheet above the map (not above the task panels): the seed
+   controls and the session badge, so the top bar is the same as in a
+   normal game. */
+
+.debug-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 14px;
+    margin: 6px 10px 0 4px;
+    padding: 5px 14px;
+    background: transparent;
+    font-size: 0.8rem;
+}
+
+.debug-bar[hidden] {
+    display: none;
+}
+
+.debug-bar .dev-controls {
+    flex-wrap: nowrap;
+}
 
 .session-badge {
+    white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -1689,6 +1713,10 @@ input[type='radio'] {
     text-transform: uppercase;
     transform: rotate(-1.5deg);
     opacity: 0.9;
+}
+
+.session-badge[hidden] {
+    display: none;
 }
 
 .session-skip {
