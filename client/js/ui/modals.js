@@ -198,7 +198,8 @@ export function closeOnBackdrop(dialog) {
     let pressedOutside = false;
     dialog.addEventListener('pointerdown', (e) => (pressedOutside = outside(e)));
     dialog.addEventListener('click', (e) => {
-        if (pressedOutside && outside(e)) dialog.close();
+        // (a popup that must be answered, data-required="true", stays)
+        if (pressedOutside && outside(e) && dialog.dataset.required !== 'true') dialog.close();
         pressedOutside = false;
     });
 }

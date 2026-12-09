@@ -188,6 +188,29 @@ function auth_logout(PDO $db, array $config): never
     json_response(204);
 }
 
+/**
+ * Delete the logged-in user's account for good: the user, their saved game
+ * (ON DELETE CASCADE) and every session of theirs. The password is asked
+ * again (a computer left logged in must not lose an account in one click).
+ */
+function auth_delete(PDO $db, array $config): never
+{
+    rate_limit($db, $config, 'login');
+    $user = require_user($db, $config);
+    $password = json_body()['password'] ?? null;
+    $hash = db_row($db, 'SELECT password_hash AS hash FROM users WHERE id = ?', [$user['id']])['hash'] ?? '';
+    if (!is_string($password) || strlen($password) > 256 || !password_verify($password, $hash)) {
+        json_response(403, ['error' => 'Wrong password.']);
+    }
+    db_transaction($db, function () use ($db, $user) {
+        db_run($db, "DELETE FROM sessions WHERE json_extract(sess, '$.userId') = ?", [(int) $user['id']]);
+        db_run($db, 'DELETE FROM saves WHERE user_id = ?', [(int) $user['id']]);
+        db_run($db, 'DELETE FROM users WHERE id = ?', [(int) $user['id']]);
+    });
+    set_session_cookie($config, '', 1);
+    json_response(204);
+}
+
 function auth_me(PDO $db, array $config): never
 {
     json_response(200, ['user' => public_user(require_user($db, $config))]);

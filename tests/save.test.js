@@ -199,4 +199,14 @@ describe('what a save may claim', () => {
         expect(kept.ledger).toEqual(after.ledger);
         expect(kept.campaign).toEqual(after.campaign);
     });
+
+    it('resets: the save is forgotten and the next one starts from version 0 and zero points', async () => {
+        await c.post('/api/save', { data: game(), version: 0 });
+        expect((await srv.client().post('/api/save/reset', {})).status).toBe(401);
+        expect((await c.post('/api/save/reset', {})).status).toBe(204);
+        expect((await c.get('/api/save')).body).toEqual({ data: null, version: 0, updatedAt: null });
+        const fresh = await c.post('/api/save', { data: game({ ledger: { balance: 50, settledThrough: null } }), version: 0 });
+        expect(fresh.body.version).toBe(1);
+        expect((await c.get('/api/save')).body.data.ledger.balance).toBe(0);
+    });
 });

@@ -25,7 +25,7 @@
 
 import { Delaunay } from 'd3-delaunay';
 import { createRng } from './rng.js';
-import { cellSites, jaggedCells } from './mapgen.js';
+import { cellSites, jaggedCells, mapKey } from './mapgen.js';
 import { cultureName, namePartsOf } from './cultures.js';
 
 /** Width of the ring, as a share of the map's smaller side. */
@@ -71,7 +71,7 @@ const cache = new Map();
  * @returns {ForeignLands}
  */
 export function foreignRing(map) {
-    const key = `${map.seed}|${map.version}|${map.width}x${map.height}|${map.provinces.length}`;
+    const key = mapKey(map);
     if (!cache.has(key)) {
         if (cache.size > 8) cache.delete(cache.keys().next().value);
         cache.set(key, generateForeign(map));
@@ -99,7 +99,7 @@ function generateForeign(map) {
         });
     const provinceAt = ([x, y]) =>
         lookup.find(({ p, bbox }) => x >= bbox[0] && x <= bbox[2] && y >= bbox[1] && y <= bbox[3] && pointInPolygon([x, y], p.polygon))?.p;
-    const own = cellSites({ seed: map.seed, version: map.version, width, height }).map((site) => {
+    const own = cellSites({ seed: map.seed, version: map.version, width, height, provinceCount: map.cellCount }).map((site) => {
         const province = provinceAt(site);
         return { site, national: Boolean(province), sea: province?.terrain === 'sea' };
     });

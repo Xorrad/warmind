@@ -11,8 +11,10 @@
  *   POST /api/auth/login        { username, password, remember, website }
  *   POST /api/auth/logout
  *   GET  /api/auth/me           the logged-in user, or 401
+ *   POST /api/auth/delete       { password }: delete the account for good
  *   GET  /api/save              { data, version, updatedAt }
  *   POST /api/save              { data, version } -> { version, updatedAt }
+ *   POST /api/save/reset        forget the saved game (a new game)
  *
  * JSON in, JSON out, never cached. GET and POST only: the host's firewall
  * drops PUT, PATCH and DELETE.
@@ -64,6 +66,8 @@ $routes = [
     'POST /auth/login' => fn() => auth_login($db, $config),
     'POST /auth/logout' => fn() => auth_logout($db, $config),
     'GET /auth/me' => fn() => auth_me($db, $config),
+    'POST /auth/delete' => fn() => auth_delete($db, $config),
+    'POST /save/reset' => fn() => save_reset($db, $config),
     'GET /save' => fn() => save_load($db, $config),
     'POST /save' => fn() => save_store($db, $config),
 ];

@@ -56,7 +56,9 @@ function load_config(): array
     }
 
     $dbPath = $get('DB_PATH', 'data/warmind.db');
-    if ($dbPath[0] !== '/' && $dbPath !== ':memory:') $dbPath = dirname($envFile) . '/' . $dbPath;
+    // Absolute: /…, or on Windows C:\… or \\server\…
+    $absolute = preg_match('#^([A-Za-z]:)?[\\\\/]#', $dbPath) === 1;
+    if (!$absolute && $dbPath !== ':memory:') $dbPath = dirname($envFile) . '/' . $dbPath;
 
     $int = fn(string $key, int $default) => $test && $get($key) !== null ? (int) $get($key) : $default;
     $config = [

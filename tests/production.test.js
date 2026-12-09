@@ -16,8 +16,8 @@ describe('API in production', () => {
         expect(res.status).toBe(200);
         expect(res.body).toMatchObject({ ok: true, version: expect.any(String) });
         await srv.close();
-        // A database that cannot be opened
-        srv = await start({ DB_PATH: '/proc/warmind/nope.db' });
+        // A database that cannot be opened (its folder would be under a file)
+        srv = await start({ DB_PATH: path.resolve('package.json/nope.db') });
         expect((await srv.client().get('/api/health')).status).toBe(503);
     });
 
@@ -47,7 +47,12 @@ describe('API in production', () => {
 
     it('serves pages without their extension and redirects the old URLs (dev router)', async () => {
         srv = await start();
-        const get = (p) => fetch(srv.base + p, { redirect: 'manual' });
+        // Each body is read: an unread one breaks fetch when PHP closes the connection (on Windows)
+        const get = async (p) => {
+            const res = await fetch(srv.base + p, { redirect: 'manual' });
+            const text = await res.text();
+            return { status: res.status, headers: res.headers, text: async () => text };
+        };
         const page = await get('/login/?next=%2F');
         expect(page.status).toBe(200);
         expect(await page.text()).toContain('<title>WarMind: Log in</title>');

@@ -375,7 +375,7 @@
     font-weight: 700;
 }
 
-.logout {
+.menu-btn {
     padding: 3px 10px;
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -383,7 +383,7 @@
     cursor: pointer;
 }
 
-.logout:hover {
+.menu-btn:hover {
     background: var(--bg);
 }
 
@@ -1547,7 +1547,7 @@ h3,
 
 .add,
 .icon-btn,
-.logout,
+.menu-btn,
 .dev-controls button,
 .shortcuts button,
 .modal-actions button,
@@ -1566,7 +1566,7 @@ h3,
 }
 
 .add:hover,
-.logout:hover,
+.menu-btn:hover,
 .dev-controls button:hover,
 .shortcuts button:hover,
 .modal-actions .secondary:hover,
@@ -1575,7 +1575,7 @@ h3,
 }
 
 .add:active,
-.logout:active,
+.menu-btn:active,
 .dev-controls button:active,
 .shortcuts button:active,
 .modal-actions button:active,
@@ -2122,7 +2122,7 @@ input[type='radio'] {
 }
 
 .dev-controls button,
-.logout {
+.menu-btn {
     padding: 4px 10px;
 }
 
@@ -2167,7 +2167,7 @@ input[type='radio'] {
 .panel-head h2,
 .add,
 .action-label,
-.logout,
+.menu-btn,
 .dev-controls button,
 .session-badge,
 .modal-actions button,
@@ -2182,7 +2182,7 @@ input[type='radio'] {
 
 .add,
 .dev-controls button,
-.logout {
+.menu-btn {
     letter-spacing: 0.04em;
 }
 
@@ -3091,4 +3091,274 @@ input[type='radio'] {
 
 .map.terrain-mode .range-edge {
     display: none;
+}
+
+/* ---------- Settings ---------- */
+
+.modal.settings {
+    width: min(480px, calc(100vw - 32px));
+}
+
+/* Title with Done beside it, away from the red account buttons at the bottom */
+.settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 6px;
+    border-bottom: 3px double var(--rule);
+}
+
+.settings-head h2 {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.settings-head .modal-actions {
+    margin-top: 0;
+}
+
+.settings-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 14px;
+}
+
+.settings-section h3 {
+    margin: 0;
+    font-size: 0.9rem;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+.field output {
+    margin-left: 6px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+
+.settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.settings-row > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.9rem;
+}
+
+.settings-delete {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--stamp-red);
+    background: rgba(158, 42, 32, 0.08);
+}
+
+.settings-delete .field {
+    align-self: stretch;
+}
+
+.settings-delete input {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--surface);
+}
+
+.menu-btn.danger {
+    --sheet: var(--stamp-red);
+    color: var(--on-accent);
+}
+
+.menu-btn.danger:hover {
+    --sheet: #8a2219;
+}
+
+.menu-btn:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+/* ---------- New game menu ---------- */
+
+.modal.new-game {
+    width: min(860px, calc(100vw - 32px));
+}
+
+.new-game-body {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+}
+
+.new-game-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.new-game .segmented {
+    flex-direction: column;
+    gap: 4px;
+}
+
+.new-game .choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+}
+
+.new-game .choices label {
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.seed-row {
+    display: flex;
+    gap: 8px;
+}
+
+.seed-row input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono, monospace);
+}
+
+.new-game-preview {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.new-game-preview svg {
+    width: 100%;
+    aspect-ratio: 1.6;
+    background: #cbb185;
+    border: 1px solid var(--rule);
+    transition: opacity 0.15s;
+}
+
+.new-game-preview svg.stale {
+    opacity: 0.55;
+}
+
+.new-game-preview figcaption {
+    font-size: 0.82rem;
+    font-style: italic;
+    color: var(--text-muted);
+}
+
+/* (the factions' lands: the player's in full, the others faded, the hovered one brighter) */
+.preview-land {
+    fill-opacity: 0.5;
+    transition: fill-opacity 0.12s;
+}
+
+.preview-land[data-faction] {
+    cursor: pointer;
+}
+
+.preview-land.is-hover {
+    fill-opacity: 0.8;
+}
+
+.preview-land.is-player {
+    fill-opacity: 1;
+}
+
+.preview-capital.is-player {
+    fill: var(--ink);
+}
+
+.preview-frame {
+    position: relative;
+}
+
+/* Name of the faction under the pointer */
+.preview-tip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px 5px;
+    background: rgba(246, 238, 218, 0.97);
+    border: 1px solid rgba(58, 44, 30, 0.45);
+    box-shadow: 2px 3px 0 rgba(58, 44, 30, 0.18);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    white-space: nowrap;
+    color: var(--ink);
+    pointer-events: none;
+}
+
+.preview-tip[hidden] {
+    display: none;
+}
+
+.preview-tip small {
+    font-family: var(--font);
+    font-style: italic;
+    color: var(--text-muted);
+}
+
+/* The player's faction, under the preview */
+.preview-faction {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.preview-faction .preview-tip-swatch {
+    width: 12px;
+    height: 12px;
+}
+
+.preview-tip-swatch {
+    width: 10px;
+    height: 10px;
+    border: 1px solid rgba(58, 44, 30, 0.5);
+}
+
+.preview-range {
+    fill: #6d604d;
+}
+
+.preview-capital {
+    fill: var(--paper-light);
+    stroke: var(--ink);
+}
+
+@media (max-width: 720px) {
+    .new-game-body {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .new-game-preview {
+        order: -1;
+    }
+}
+
+/* The new game menu alone on the table (as the log in page): the game is hidden */
+body.setting-up .app {
+    visibility: hidden;
+}
+
+body.setting-up .modal.new-game::backdrop {
+    background: none;
 }

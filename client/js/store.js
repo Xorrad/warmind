@@ -185,6 +185,11 @@ function createRemoteSaver(startVersion, onFirstSave) {
     });
 
     return {
+        /** Drop what is not sent yet (the save was reset or the account deleted). */
+        discard() {
+            clearTimeout(timer);
+            pending = null;
+        },
         save(state) {
             // The server checks the settled days against the player's date
             pending = { ...state, timeZone };
@@ -200,6 +205,7 @@ const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 let initial;
 let persist;
+let discard = () => {};
 if (session) {
     const local = readLocal();
     initial = session === 'demo' && local === null ? { ...generateDemoData({ now: now() }), campaign: null } : normalize(local);
@@ -210,16 +216,28 @@ if (session) {
     if (remote.data) {
         initial = normalize(remote.data);
         clearLocal(); // the server's copy wins
-        persist = createRemoteSaver(remote.version).save;
+        ({ save: persist, discard } = createRemoteSaver(remote.version));
     } else {
         // Nothing on the server yet: upload what this browser kept before,
         // and forget the local copy only once the server has it
         const local = readLocal();
         initial = normalize(local);
-        persist = createRemoteSaver(0, clearLocal).save;
+        ({ save: persist, discard } = createRemoteSaver(0, clearLocal));
         if (local) persist(initial);
     }
 }
 
 export const store = createStore(initial);
-store.subscribe(persist);
+let saving = true;
+store.subscribe((state) => saving && persist(state));
+
+/**
+ * Stop saving, and drop the changes not saved yet: the page is about to
+ * reload after a reset (or leave after the account is deleted), and must
+ * not save the old game again. Test sessions forget their data too.
+ */
+export function stopSaving() {
+    saving = false;
+    discard();
+    if (session) clearLocal();
+}

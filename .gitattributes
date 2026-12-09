@@ -1,2 +1,5 @@
 # Shell scripts run on Linux servers: always LF
 *.sh text eol=lf
+
+# Batch files: always CRLF (cmd misreads some with LF)
+*.bat text eol=crlf

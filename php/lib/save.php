@@ -6,6 +6,7 @@
  *
  *   GET  /api/save   { data, version, updatedAt }
  *   POST /api/save   { data, version } -> { version, updatedAt }
+ *   POST /api/save/reset   forget it (a new game)
  *
  * `version` is the version the client's data is based on (0 for the first
  * save). If another save happened in between (another device), the answer
@@ -127,6 +128,14 @@ function save_load(PDO $db, array $config): never
 {
     $user = require_user($db, $config);
     json_response(200, save_view(save_row($db, (int) $user['id'])));
+}
+
+/** Forget the user's saved game: their next load starts a new game (from version 0). */
+function save_reset(PDO $db, array $config): never
+{
+    $user = require_user($db, $config);
+    db_run($db, 'DELETE FROM saves WHERE user_id = ?', [(int) $user['id']]);
+    json_response(204);
 }
 
 function save_store(PDO $db, array $config): never

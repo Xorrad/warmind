@@ -7,7 +7,7 @@
  * browser, the player's own time zone.
  */
 
-import { generateMap } from './mapgen.js';
+import { campaignMap } from './setup.js';
 import { ownedMap, refreshMoves } from './units.js';
 import { playDays } from './ai.js';
 import { settleDays } from './tick.js';
@@ -34,7 +34,7 @@ import { settleDays } from './tick.js';
 export function settleGame(state, { now, map }) {
     const { tasks, ledger, campaign } = state;
     if (!campaign) return { state, settlement: null };
-    const baseMap = map ?? generateMap({ seed: campaign.seed, version: campaign.mapVersion ?? 1 });
+    const baseMap = map ?? campaignMap(campaign);
     const shown = ownedMap(baseMap, campaign);
     const player = shown.factions.find((f) => f.isPlayer);
     const provincesOwned = shown.provinces.filter((p) => p.owner === player.id).length;

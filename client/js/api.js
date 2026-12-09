@@ -44,6 +44,8 @@ export const getChallenge = () => call('GET', '/api/auth/challenge');
 export const login = (fields) => call('POST', '/api/auth/login', fields).then((d) => d.user);
 export const register = (fields) => call('POST', '/api/auth/register', fields).then((d) => d.user);
 export const logout = () => call('POST', '/api/auth/logout', {});
+/** Delete the account for good (the password is asked again). */
+export const deleteAccount = (password) => call('POST', '/api/auth/delete', { password });
 
 /** The saved game: { data, version, updatedAt } (data null when nothing is saved yet). */
 export const loadSave = () => call('GET', '/api/save');
@@ -56,3 +58,6 @@ export const loadSave = () => call('GET', '/api/save');
  */
 // POST, not PUT: some hosting firewalls block PUT before it reaches the app
 export const putSave = (data, version) => call('POST', '/api/save', { data, version });
+
+/** Forget the saved game (tasks, points, campaign): the next load starts a new game. */
+export const resetSave = () => call('POST', '/api/save/reset', {});
