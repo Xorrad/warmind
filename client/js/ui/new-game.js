@@ -1,9 +1,11 @@
 /**
- * @file The new game menu: map seed, size and factions, difficulty, where
- * the starting units stand, with a preview of the map.
+ * @file The new game menu: map seed, size and factions, the player's
+ * starting points, difficulty, where
+ * the starting units stand, with a preview of the map, on which the player
+ * picks their faction (a click; a hover names it).
  *
  * The preview is the generated map itself (provinces in their faction's
- * colour, seas, ranges, capitals), drawn plainly: rivers, roads and towns
+ * colour, ranges, capitals; no seas), drawn plainly: rivers, roads and towns
  * take longer and wait for the real map.
  */
 
@@ -20,6 +22,13 @@ const svg = (tag, attrs) => {
 };
 const path = (polygon) => `M${polygon.map((p) => p.join(',')).join('L')}Z`;
 
+/** A colour square, as in the faction tooltip. */
+function swatch(color) {
+    const node = h('span', { class: 'preview-tip-swatch' });
+    node.style.background = color;
+    return node;
+}
+
 /** A random seed, as the dice gives. */
 export const randomSeed = () => Math.random().toString(36).slice(2, 8);
 
@@ -31,8 +40,8 @@ function radios(name, table, hint) {
 }
 
 /**
- * Draw a map in the preview: provinces in their faction's colour, seas and
- * ranges, capitals as stars.
+ * Draw a map in the preview: provinces in their faction's colour (with
+ * `data-faction`) and ranges, capitals as stars; seas are left out.
  * @param {SVGSVGElement} target
  * @param {import('/engine/mapgen.js').GameMap} map
  */
@@ -41,9 +50,11 @@ function drawPreview(target, map) {
     target.setAttribute('viewBox', `0 0 ${map.width} ${map.height}`);
     const stroke = Math.max(map.width, map.height) / 500;
     for (const p of map.provinces) {
+        if (p.terrain === 'sea') continue;
         const faction = map.factions[p.owner];
         const fill = faction ? faction.color : (TERRAINS[p.terrain]?.color ?? '#999');
-        const attrs = { d: path(p.polygon), fill, class: `preview-${p.terrain === 'sea' || p.terrain === 'range' ? p.terrain : 'land'}` };
+        const attrs = { d: path(p.polygon), fill, class: `preview-${p.terrain === 'range' ? 'range' : 'land'}` };
+        if (faction) attrs['data-faction'] = String(p.owner);
         if (p.terrain !== 'range') Object.assign(attrs, { stroke: 'rgba(40, 24, 8, 0.35)', 'stroke-width': stroke });
         target.append(svg('path', attrs));
     }
@@ -55,7 +66,7 @@ function drawPreview(target, map) {
             const d = i % 2 ? r * 0.45 : r;
             return [Math.round((x + d * Math.cos(a)) * 10) / 10, Math.round((y + d * Math.sin(a)) * 10) / 10];
         });
-        target.append(svg('path', { d: path(star), class: 'preview-capital', 'stroke-width': stroke }));
+        target.append(svg('path', { d: path(star), class: 'preview-capital', 'data-capital': String(f.id), 'stroke-width': stroke }));
     }
 }
 
@@ -71,9 +82,12 @@ export function createNewGameDialog(dialog, onStart) {
     const fields = form.elements;
     const preview = /** @type {SVGSVGElement} */ (dialog.querySelector('[data-ng-preview]'));
     const caption = dialog.querySelector('[data-ng-caption]');
+    const selected = dialog.querySelector('[data-ng-faction]');
     const factionsOut = dialog.querySelector('[data-ng-factions]');
+    const pointsOut = dialog.querySelector('[data-ng-points]');
     const placementHint = dialog.querySelector('[data-ng-placement-hint]');
     const cancel = dialog.querySelector('[data-ng-cancel]');
+    const tip = dialog.querySelector('[data-ng-tip]');
     const seedError = dialog.querySelector('[data-error="seed"]');
 
     // (each group's choices right after its legend, before its hint)
@@ -89,8 +103,11 @@ export function createNewGameDialog(dialog, onStart) {
     );
     fields.factions.min = String(SETUP.factions.min);
     fields.factions.max = String(Math.min(SETUP.factions.max, FACTIONS.length));
+    for (const key of ['min', 'max', 'step']) fields.points[key] = String(SETUP.points[key]);
 
     let required = false;
+    // Only the table behind the menu, as on the log in page
+    dialog.addEventListener('close', () => document.body.classList.remove('setting-up'));
     // Not while a campaign must be started
     dialog.addEventListener('cancel', (e) => required && e.preventDefault());
 
@@ -99,31 +116,98 @@ export function createNewGameDialog(dialog, onStart) {
         normalizeSetup({
             size: fields.size.value,
             factions: fields.factions.value,
+            points: fields.points.value,
             difficulty: fields.difficulty.value,
             placement: fields.placement.value,
+            player: fields.player.value,
         });
+
+    /** The map in the preview (null while none is drawn). */
+    let previewMap = null;
+    /** Show which faction is the player's, and which one is hovered (-1: none). */
+    function mark(hovered = -1) {
+        const player = Number(fields.player.value);
+        for (const node of preview.querySelectorAll('[data-faction]')) {
+            const f = Number(node.dataset.faction);
+            node.classList.toggle('is-player', f === player);
+            node.classList.toggle('is-hover', f === hovered);
+        }
+        for (const node of preview.querySelectorAll('[data-capital]')) {
+            node.classList.toggle('is-player', Number(node.dataset.capital) === player);
+        }
+        preview.classList.toggle('picking', hovered >= 0);
+        if (previewMap) {
+            const land = previewMap.provinces.filter((p) => p.owner >= 0).length;
+            const faction = previewMap.factions[player] ?? previewMap.factions[0];
+            caption.textContent = `${land} provinces · ${previewMap.factions.length} factions`;
+            selected.replaceChildren('Selected faction: ', swatch(faction.color), h('strong', {}, faction.name));
+        }
+    }
 
     /** Draw the preview of the current choices (once the typing pauses). */
     let timer = null;
     let shown = '';
     function refresh(delay = 250) {
         factionsOut.textContent = fields.factions.value;
+        pointsOut.textContent = `${fields.points.value} AP`;
         placementHint.textContent = SETUP.placements[fields.placement.value]?.hint ?? '';
         const seed = seedOf();
         const setup = setupOf();
+        // (fewer factions: the player's may be gone)
+        fields.player.value = String(setup.player);
         const key = JSON.stringify([seed, setup.size, setup.factions]);
-        if (!seed || key === shown) return;
+        if (!seed || key === shown) return mark();
         clearTimeout(timer);
         preview.classList.add('stale');
         timer = setTimeout(() => {
-            const map = generateMap(newMapOptions(seed, setup));
-            drawPreview(preview, map);
+            previewMap = generateMap(newMapOptions(seed, setup));
+            drawPreview(preview, previewMap);
             shown = key;
             preview.classList.remove('stale');
-            const land = map.provinces.filter((p) => p.owner >= 0).length;
-            caption.textContent = `${land} provinces · ${map.factions.length} factions · you are the ${map.factions[0].name}`;
+            mark();
         }, delay);
     }
+
+    // Picking the player's faction on the preview
+    const factionAt = (e) => {
+        const node = e.target.closest?.('[data-faction]');
+        return node && !preview.classList.contains('stale') ? Number(node.dataset.faction) : -1;
+    };
+    let hovered = -1;
+    preview.addEventListener('pointermove', (e) => {
+        const f = factionAt(e);
+        if (f !== hovered) {
+            hovered = f;
+            mark(f);
+        }
+        if (f < 0 || !previewMap) {
+            tip.hidden = true;
+            return;
+        }
+        const faction = previewMap.factions[f];
+        const yours = f === Number(fields.player.value);
+        tip.replaceChildren(swatch(faction.color), ` ${faction.name}`, yours ? h('small', {}, ' (you)') : '');
+        tip.hidden = false;
+        const frame = preview.parentElement.getBoundingClientRect();
+        const x = e.clientX - frame.left;
+        const y = e.clientY - frame.top;
+        // (on the left of the pointer in the right half, so it stays inside)
+        const left = x > frame.width / 2 ? x - tip.offsetWidth - 12 : x + 14;
+        tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(y + 14)}px)`;
+    });
+    preview.addEventListener('pointerleave', () => {
+        hovered = -1;
+        tip.hidden = true;
+        mark();
+    });
+    preview.addEventListener('click', (e) => {
+        const f = factionAt(e);
+        if (f < 0) return;
+        fields.player.value = String(f);
+        tip.querySelector('small')?.remove();
+        tip.append(h('small', {}, ' (you)'));
+        mark(f);
+    });
     form.addEventListener('input', () => {
         seedError.textContent = '';
         fields.seed.removeAttribute('aria-invalid');
@@ -158,9 +242,13 @@ export function createNewGameDialog(dialog, onStart) {
             fields.seed.value = seed;
             fields.size.value = s.size;
             fields.factions.value = String(s.factions);
+            fields.points.value = String(s.points);
             fields.difficulty.value = s.difficulty;
             fields.placement.value = s.placement;
+            fields.player.value = String(s.player);
+            tip.hidden = true;
             seedError.textContent = '';
+            document.body.classList.add('setting-up');
             if (!dialog.open) dialog.showModal();
             refresh(0);
         },

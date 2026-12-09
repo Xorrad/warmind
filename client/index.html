@@ -245,7 +245,12 @@
 
         <dialog class="modal settings" id="settings-dialog" aria-labelledby="settings-dialog-title">
             <div class="modal-body">
-                <h2 id="settings-dialog-title">Settings</h2>
+                <div class="settings-head">
+                    <h2 id="settings-dialog-title">Settings</h2>
+                    <div class="modal-actions">
+                        <button type="button" class="secondary" data-settings-close>Done</button>
+                    </div>
+                </div>
 
                 <section class="settings-section" aria-labelledby="settings-sound">
                     <h3 id="settings-sound">Sound</h3>
@@ -286,10 +291,6 @@
                         <button type="submit" class="menu-btn danger">Delete my account</button>
                     </form>
                 </section>
-
-                <div class="modal-actions">
-                    <button type="button" class="primary" data-settings-close>Done</button>
-                </div>
             </div>
         </dialog>
 
@@ -312,7 +313,12 @@
                         <label class="field">
                             <span>Factions <output data-ng-factions></output></span>
                             <input name="factions" type="range" step="1" />
-                            <small class="hint">Yours included.</small>
+                        </label>
+                        <input name="player" type="hidden" />
+                        <label class="field">
+                            <span>Your starting points <output data-ng-points></output></span>
+                            <input name="points" type="range" />
+                            <small class="hint">Action points to spend from the first day.</small>
                         </label>
                         <fieldset class="field segmented" data-ng-difficulties>
                             <legend>Difficulty</legend>
@@ -324,7 +330,11 @@
                         </fieldset>
                     </div>
                     <figure class="new-game-preview">
-                        <svg data-ng-preview role="img" aria-label="Preview of the map"></svg>
+                        <div class="preview-frame">
+                            <svg data-ng-preview role="img" aria-label="Preview of the map: click a faction to play it"></svg>
+                            <div class="preview-tip" data-ng-tip hidden></div>
+                        </div>
+                        <p class="preview-faction" data-ng-faction aria-live="polite"></p>
                         <figcaption data-ng-caption></figcaption>
                     </figure>
                 </div>

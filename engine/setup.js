@@ -16,8 +16,11 @@ import { settlementsOf } from './settlements.js';
  * @typedef {object} Setup
  * @property {'small'|'medium'|'large'} size
  * @property {number} factions Factions on the map, the player's included.
+ * @property {number} points The player's starting action points.
  * @property {'easy'|'medium'|'hard'} difficulty
  * @property {'cities'|'frontline'} placement Where the starting units stand.
+ * @property {number} player Id of the player's faction (picked on the
+ *   preview), below `factions`.
  */
 
 /**
@@ -31,11 +34,17 @@ export function normalizeSetup(raw = {}) {
     const pick = (value, table, fallback) => (Object.hasOwn(table, value) ? value : fallback);
     const count = Math.round(Number(raw?.factions));
     const max = Math.min(SETUP.factions.max, FACTIONS.length);
+    const factions = Number.isFinite(count) ? Math.min(max, Math.max(SETUP.factions.min, count)) : d.factions;
+    const player = Number(raw?.player);
+    const points = Math.round(Number(raw?.points));
+    const { min, max: most } = SETUP.points;
     return {
         size: pick(raw?.size, SETUP.sizes, d.size),
-        factions: Number.isFinite(count) ? Math.min(max, Math.max(SETUP.factions.min, count)) : d.factions,
+        factions,
+        points: Number.isFinite(points) ? Math.min(most, Math.max(min, points)) : d.points,
         difficulty: pick(raw?.difficulty, SETUP.difficulties, d.difficulty),
         placement: pick(raw?.placement, SETUP.placements, d.placement),
+        player: Number.isInteger(player) && player >= 0 && player < factions ? player : d.player,
     };
 }
 
@@ -64,7 +73,7 @@ function sizeOptions(size) {
  */
 export function newMapOptions(seed, setup) {
     const s = normalizeSetup(setup);
-    return { seed: String(seed), version: MAP_VERSION, ...sizeOptions(s.size), factionCount: s.factions };
+    return { seed: String(seed), version: MAP_VERSION, ...sizeOptions(s.size), factionCount: s.factions, player: s.player };
 }
 
 /**
@@ -76,7 +85,7 @@ export function mapOptionsOf(campaign) {
     const version = campaign.mapVersion ?? 1;
     if (!campaign.setup) return { seed: campaign.seed, version };
     const s = normalizeSetup(campaign.setup);
-    return { seed: campaign.seed, version, ...sizeOptions(s.size), factionCount: s.factions };
+    return { seed: campaign.seed, version, ...sizeOptions(s.size), factionCount: s.factions, player: s.player };
 }
 
 /** A campaign's map. */
@@ -92,12 +101,10 @@ export const campaignMap = (campaign) => generateMap(mapOptionsOf(campaign));
  */
 export function newCampaign(map, setup, startedOn) {
     const s = normalizeSetup(setup);
-    const cities =
-        s.placement === 'cities'
-            ? settlementsOf(map)
-                  .settlements.filter((st) => st.kind === 'town' && !st.foreign)
-                  .map((st) => st.province)
-            : [];
+    // (both placements put regiments in the towns)
+    const cities = settlementsOf(map)
+        .settlements.filter((st) => st.kind === 'town' && !st.foreign)
+        .map((st) => st.province);
     const campaign = deployUnits(map, { placement: s.placement, cities });
     const points = SETUP.startingPoints * SETUP.difficulties[s.difficulty].multiplier;
     const ai = Object.fromEntries(map.factions.filter((f) => !f.isPlayer).map((f) => [f.id, points]));

@@ -109,7 +109,13 @@ export const UNITS = {
     movesPerDay: 1,
     maxStrength: 100,
     strengthenAmount: 25,
-    start: { capitalBattalions: 3, battalions: 2, strength: 70, motivation: 0.5 },
+    /**
+     * Starting units (deployUnits()): a group of capitalBattalions on the
+     * capital, groups of `battalions` (regiments) elsewhere, and with the
+     * new game menu's placements, `cityRegiments[placement]` regiments in
+     * each town (the capital included).
+     */
+    start: { capitalBattalions: 3, battalions: 2, strength: 70, motivation: 0.5, cityRegiments: { cities: 3, frontline: 2 } },
     provincesPerUnit: 8,
     /** Echelons by the battalions a unit holds (up to `upTo`), with their NATO marks. */
     echelons: [
@@ -188,16 +194,34 @@ export const AI = {
 };
 
 /** Faction identities. Index 0 is always the player. */
+/**
+ * Factions' names and colours. Maps before version 4 give faction `id` the
+ * entry `id` of this list (the first ones); version 4 gives a name with a
+ * `side` (north, south, east, west of the country) only to the faction
+ * lying furthest that way, and the others the names without one, in this
+ * order (mapgen.js: factionStyles()). Keep the first eight in place: the
+ * maps of older campaigns use them.
+ */
 export const FACTIONS = [
     { name: 'Provisional Government', color: '#3b6fb6' },
     { name: 'Royalist League', color: '#b8433b' },
     { name: "People's Council", color: '#d1a03a' },
-    { name: 'Northern Coalition', color: '#5c8f4a' },
+    { name: 'Northern Coalition', color: '#5c8f4a', side: 'north' },
     { name: 'Free Army', color: '#7b5aa6' },
-    { name: 'Southern Directorate', color: '#3a9a9a' },
+    { name: 'Southern Directorate', color: '#3a9a9a', side: 'south' },
     { name: "Workers' Militia", color: '#c0698f' },
-    { name: 'Eastern Assembly', color: '#8a7f3c' },
+    { name: 'Eastern Assembly', color: '#8a7f3c', side: 'east' },
+    { name: 'Revolutionary Front', color: '#d07a32' },
+    { name: 'National Guard', color: '#8b5a3a' },
+    { name: 'Republican Union', color: '#5d6d7e' },
 ];
+
+/**
+ * Version 4 maps: a faction gets a name with a side when its land's middle
+ * lies in the outer `share` of the country that way, mainly that way from
+ * the middle of the country, and furthest of all that way.
+ */
+export const FACTION_SIDES = { share: 0.35 };
 
 /**
  * New game options (the new game menu). A campaign keeps its own in
@@ -206,10 +230,13 @@ export const FACTIONS = [
  *  - sizes: `scale` multiplies the number of provinces; the map grows with
  *    it (by its square root on each side), so provinces keep their size;
  *  - factions: how many factions share the country (the player's included);
+ *  - points: the player's starting action points (a slider from `min` to
+ *    `max`, by `step`);
  *  - difficulties: the enemy factions start with startingPoints ×
  *    `multiplier` action points;
  *  - placements: where the starting units stand, besides the capital (see
- *    deployUnits()).
+ *    deployUnits()): a few regiments in every town, and with 'frontline'
+ *    one on every border province too.
  */
 export const SETUP = {
     sizes: {
@@ -218,6 +245,7 @@ export const SETUP = {
         large: { label: 'Large', scale: 1.5 },
     },
     factions: { min: 2, max: 8 },
+    points: { min: 0, max: 100, step: 5 },
     difficulties: {
         easy: { label: 'Easy', multiplier: 1 },
         medium: { label: 'Medium', multiplier: 2 },
@@ -225,10 +253,10 @@ export const SETUP = {
     },
     startingPoints: 10,
     placements: {
-        cities: { label: 'Main cities', hint: 'A regiment in every town of the faction.' },
-        frontline: { label: 'Frontline', hint: 'A regiment on every province bordering another faction.' },
+        cities: { label: 'Main cities', hint: 'A few regiments in every town of the faction.' },
+        frontline: { label: 'Frontline', hint: 'A regiment on every province bordering another faction, and a few in every town.' },
     },
-    defaults: { size: 'medium', factions: 5, difficulty: 'easy', placement: 'cities' },
+    defaults: { size: 'medium', factions: 5, difficulty: 'easy', placement: 'frontline', player: 0, points: 20 },
 };
 
 /** Syllables for generated province names. */

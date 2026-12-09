@@ -25,12 +25,14 @@
  *    are foreign lands, drawn around it (foreign.js). About as many
  *    provinces as version 1;
  *  - 3: as version 2, plus a culture per province, and every name in its
- *    local culture (cultures.js, step 9).
+ *    local culture (cultures.js, step 9);
+ *  - 4: as version 3, but the factions' names fit where they lie (no
+ *    Northern Coalition in the south: factionStyles()).
  */
 
 import { Delaunay } from 'd3-delaunay';
 import { createRng, hashString } from './rng.js';
-import { MAP, FACTIONS, NAME_PARTS } from './config.js';
+import { MAP, FACTIONS, FACTION_SIDES, NAME_PARTS } from './config.js';
 import { applyCultures } from './cultures.js';
 
 /**
@@ -69,12 +71,13 @@ import { applyCultures } from './cultures.js';
  */
 
 /** Generator version of new campaigns (see the file header). */
-export const MAP_VERSION = 3;
+export const MAP_VERSION = 4;
 
 /**
  * Generate a complete map. Same options => same map. Without `version`,
- * version 1 (the campaigns saved before versions existed).
- * @param {Partial<typeof MAP> & {seed?: string|number}} [options]
+ * version 1 (the campaigns saved before versions existed). `player`: id of
+ * the player's faction (0 by default); it changes nothing else on the map.
+ * @param {Partial<typeof MAP> & {seed?: string|number, player?: number}} [options]
  * @returns {GameMap}
  */
 export function generateMap(options = {}) {
@@ -203,11 +206,13 @@ export function generateMap(options = {}) {
             spine: roundPolygon(spine),
         });
     }
+    const player = Number.isInteger(o.player) && o.player < capitals.length ? o.player : 0;
+    const styles = version >= 4 ? factionStyles(land, capitals.length) : FACTIONS;
     const factions = capitals.map((capital, id) => ({
         id,
-        name: FACTIONS[id].name,
-        color: FACTIONS[id].color,
-        isPlayer: id === 0,
+        name: styles[id].name,
+        color: styles[id].color,
+        isPlayer: id === player,
         capital: newId.get(capital),
     }));
 
@@ -1120,6 +1125,57 @@ function farthestPoints(rng, land, provinces, count, width, height) {
         chosen.push(best);
     }
     return chosen;
+}
+
+/**
+ * Version 4: the name and colour (FACTIONS entries) of each of `count`
+ * factions, from where their land lies. A name with a side goes to the
+ * faction whose land's middle is furthest that way, if it is in the outer
+ * FACTION_SIDES.share of the country (between its outermost provinces)
+ * and mainly that way from the middle of the country (within 45°: a
+ * faction in the west is not the Southern one, even if furthest south); a
+ * faction fitting two sides takes the one it is further out on. The
+ * other factions take the names without a side, in FACTIONS order.
+ * @param {{ owner: number, center: Point }[]} land Land provinces (owners set).
+ * @param {number} count
+ * @returns {{ name: string, color: string }[]}
+ */
+function factionStyles(land, count) {
+    const xs = land.map((p) => p.center[0]);
+    const ys = land.map((p) => p.center[1]);
+    const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    // Each faction's middle, from 0 to 1 across the country (y: 0 north)
+    const sums = Array.from({ length: count }, () => [0, 0, 0]);
+    for (const p of land) {
+        const s = sums[p.owner];
+        s[0] += p.center[0];
+        s[1] += p.center[1];
+        s[2]++;
+    }
+    const middles = sums.map(([x, y, n]) => [(x / n - minX) / (maxX - minX || 1), (y / n - minY) / (maxY - minY || 1)]);
+    // How far out each faction is on a side (0: at the edge opposite, 1: at
+    // the edge), and how far off to the sides of it (0: right in line)
+    const sides = {
+        north: { out: ([, v]) => 1 - v, off: ([u]) => Math.abs(u - 0.5) },
+        south: { out: ([, v]) => v, off: ([u]) => Math.abs(u - 0.5) },
+        east: { out: ([u]) => u, off: ([, v]) => Math.abs(v - 0.5) },
+        west: { out: ([u]) => 1 - u, off: ([, v]) => Math.abs(v - 0.5) },
+    };
+
+    const names = new Array(count).fill(null);
+    const claims = [];
+    for (const style of FACTIONS.filter((f) => f.side)) {
+        const side = sides[style.side];
+        const out = middles.map(side.out);
+        const best = out.indexOf(Math.max(...out));
+        const fits = out[best] >= 1 - FACTION_SIDES.share && out[best] - 0.5 >= side.off(middles[best]);
+        if (fits) claims.push({ style, faction: best, out: out[best] });
+    }
+    // (the furthest out first: a faction keeps the side it is furthest out on)
+    for (const { style, faction } of claims.sort((a, b) => b.out - a.out)) names[faction] ??= style;
+    const plain = FACTIONS.filter((f) => !f.side);
+    for (let id = 0, next = 0; id < count; id++) names[id] ??= plain[next++];
+    return names;
 }
 
 /**

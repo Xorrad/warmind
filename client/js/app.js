@@ -377,7 +377,11 @@ for (const el of document.querySelectorAll('[data-dev-only]')) el.hidden = !sess
 
 /* ---------- Settings and new games ---------- */
 
-const newGame = createNewGameDialog(document.getElementById('new-game-dialog'), startCampaign);
+// (the ledger is new then: a new account, or after a reset)
+const newGame = createNewGameDialog(document.getElementById('new-game-dialog'), (seed, setup) => {
+    store.update((s) => ({ ...s, ledger: { ...s.ledger, balance: setup.points } }));
+    startCampaign(seed, setup);
+});
 
 const settings = createSettingsDialog(document.getElementById('settings-dialog'), {
     async onReset() {

@@ -161,9 +161,12 @@ export function addUnit(campaign, fields) {
 
 /**
  * Starting units of every faction: a group of UNITS.start.capitalBattalions
- * on its capital, then groups of UNITS.start.battalions placed by `placement`:
- *  - 'cities': on every one of its `cities` (province ids of the towns);
- *  - 'frontline': on every province touching another faction's land;
+ * on its capital, then groups of UNITS.start.battalions (regiments) placed
+ * by `placement`:
+ *  - 'cities': UNITS.start.cityRegiments.cities on each of its `cities`
+ *    (province ids of the towns) and on its capital;
+ *  - 'frontline': one on every province touching another faction's land,
+ *    and UNITS.start.cityRegiments.frontline on each town and the capital;
  *  - default (campaigns from before the new game menu): one per
  *    UNITS.provincesPerUnit provinces, on border provinces first.
  * Deterministic for a given map.
@@ -193,14 +196,15 @@ export function deployUnits(map, { placement, cities = [] } = {}) {
 
         const isFront = (p) => p.neighbours.some((n) => map.provinces[n].owner !== faction.id);
         const others = owned.filter((p) => p.id !== faction.capital);
-        let chosen;
-        if (placement === 'cities') chosen = others.filter((p) => towns.has(p.id));
-        else if (placement === 'frontline') chosen = others.filter(isFront);
-        else {
+        if (placement === 'cities' || placement === 'frontline') {
+            if (placement === 'frontline') for (const p of others.filter(isFront)) deploy(p.id, start.battalions);
+            const cityProvinces = [faction.capital, ...others.filter((p) => towns.has(p.id)).map((p) => p.id)];
+            for (const id of cityProvinces) for (let i = 0; i < start.cityRegiments[placement]; i++) deploy(id, start.battalions);
+        } else {
             const candidates = [...rng.shuffle(others.filter(isFront)), ...rng.shuffle(others.filter((p) => !isFront(p)))];
-            chosen = candidates.slice(0, Math.min(Math.floor(owned.length / UNITS.provincesPerUnit), candidates.length));
+            const chosen = candidates.slice(0, Math.min(Math.floor(owned.length / UNITS.provincesPerUnit), candidates.length));
+            for (const p of chosen) deploy(p.id, start.battalions);
         }
-        for (const p of chosen) deploy(p.id, start.battalions);
     }
     return campaign;
 }

@@ -3099,6 +3099,25 @@ input[type='radio'] {
     width: min(480px, calc(100vw - 32px));
 }
 
+/* Title with Done beside it, away from the red account buttons at the bottom */
+.settings-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 6px;
+    border-bottom: 3px double var(--rule);
+}
+
+.settings-head h2 {
+    padding-bottom: 0;
+    border-bottom: 0;
+}
+
+.settings-head .modal-actions {
+    margin-top: 0;
+}
+
 .settings-section {
     display: flex;
     flex-direction: column;
@@ -3240,12 +3259,80 @@ input[type='radio'] {
     color: var(--text-muted);
 }
 
+/* (the factions' lands: the player's in full, the others faded, the hovered one brighter) */
 .preview-land {
+    fill-opacity: 0.5;
+    transition: fill-opacity 0.12s;
+}
+
+.preview-land[data-faction] {
+    cursor: pointer;
+}
+
+.preview-land.is-hover {
     fill-opacity: 0.8;
 }
 
-.preview-sea {
-    fill: #8fb3d3;
+.preview-land.is-player {
+    fill-opacity: 1;
+}
+
+.preview-capital.is-player {
+    fill: var(--ink);
+}
+
+.preview-frame {
+    position: relative;
+}
+
+/* Name of the faction under the pointer */
+.preview-tip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px 5px;
+    background: rgba(246, 238, 218, 0.97);
+    border: 1px solid rgba(58, 44, 30, 0.45);
+    box-shadow: 2px 3px 0 rgba(58, 44, 30, 0.18);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    white-space: nowrap;
+    color: var(--ink);
+    pointer-events: none;
+}
+
+.preview-tip[hidden] {
+    display: none;
+}
+
+.preview-tip small {
+    font-family: var(--font);
+    font-style: italic;
+    color: var(--text-muted);
+}
+
+/* The player's faction, under the preview */
+.preview-faction {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 0.9rem;
+}
+
+.preview-faction .preview-tip-swatch {
+    width: 12px;
+    height: 12px;
+}
+
+.preview-tip-swatch {
+    width: 10px;
+    height: 10px;
+    border: 1px solid rgba(58, 44, 30, 0.5);
 }
 
 .preview-range {
@@ -3265,4 +3352,13 @@ input[type='radio'] {
     .new-game-preview {
         order: -1;
     }
+}
+
+/* The new game menu alone on the table (as the log in page): the game is hidden */
+body.setting-up .app {
+    visibility: hidden;
+}
+
+body.setting-up .modal.new-game::backdrop {
+    background: none;
 }
