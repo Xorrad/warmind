@@ -98,12 +98,30 @@ function now_ms(): int
     return (int) floor(microtime(true) * 1000);
 }
 
+/** Short hash of the commit checked out (development: no build.json), or null. */
+function checkout_commit(): ?string
+{
+    $git = dirname(__DIR__, 2) . '/.git';
+    $head = trim((string) @file_get_contents("$git/HEAD"));
+    if (!str_starts_with($head, 'ref: ')) return preg_match('/^[0-9a-f]{7,}$/', $head) ? substr($head, 0, 7) : null;
+    $ref = substr($head, 5);
+    $hash = trim((string) @file_get_contents("$git/$ref"));
+    // (or among the packed refs)
+    if ($hash === '' && preg_match('/^([0-9a-f]{40}) ' . preg_quote($ref, '/') . '$/m', (string) @file_get_contents("$git/packed-refs"), $m)) {
+        $hash = $m[1];
+    }
+    return preg_match('/^[0-9a-f]{7,}$/', $hash) ? substr($hash, 0, 7) : null;
+}
+
 /** Version and commit, written to build.json by scripts/build-site.js. */
 function build_info(): array
 {
     $info = json_decode((string) @file_get_contents(__DIR__ . '/../build.json'), true);
-    // Not built (development): the repository's version
-    $info ??= ['version' => json_decode((string) @file_get_contents(dirname(__DIR__, 2) . '/package.json'), true)['version'] ?? null];
+    // Not built (development): the repository's version and commit
+    $info ??= [
+        'version' => json_decode((string) @file_get_contents(dirname(__DIR__, 2) . '/package.json'), true)['version'] ?? null,
+        'commit' => checkout_commit(),
+    ];
     $config = load_config();
     return [
         'version' => $info['version'] ?? '0.0.0',

@@ -1,6 +1,6 @@
 /**
  * @file The app, loaded by main.js once the user is logged in: map,
- * tasks, units, daily settlement.
+ * tasks, projects, units, daily settlement.
  *
  * The game is saved on the server (store.js). Each campaign has its own
  * map seed and options (setup.js), saved with it; without a campaign (a new
@@ -24,11 +24,14 @@ import { h } from './ui/dom.js';
 import { createNotices } from './ui/notices.js';
 import { currentUser } from './user.js';
 import { logout, resetSave, deleteAccount } from './api.js';
-import { renderVersion, renderPoints, setupPointsPopover } from './ui/topbar.js';
-import { renderTasks, setupPanelToggles } from './ui/tasks.js';
-import { createTaskDialog, createConfirmDialog, closeOnBackdrop } from './ui/modals.js';
+import { renderVersion, renderPoints, setupPointsPopover, setupTopbarFold } from './ui/topbar.js';
+import { renderTasks } from './ui/tasks.js';
+import { setupViews } from './ui/views.js';
+import { renderProjects } from './ui/projects.js';
+import { setupTaskDrag } from './ui/drag.js';
+import { createTaskDialog, createProjectDialog, createConfirmDialog, closeOnBackdrop } from './ui/modals.js';
 import { createSettingsDialog } from './ui/settings.js';
-import { setupButtonSounds, playDispatch } from './ui/sound.js';
+import { setupButtonSounds, playDispatch, playMedal, playStack, playRefused } from './ui/sound.js';
 import { createMusicPlayer } from './ui/music.js';
 import { createRadio } from './ui/radio.js';
 import { applyVision } from './colors.js';
@@ -38,6 +41,7 @@ import { store, session, saveStatus, stopSaving } from './store.js';
 import { now as clockNow, canSkip, skipDays, skippedDays } from './clock.js';
 import { createTask, updateTask, toggleDone, isDoneToday, dayKey } from '/engine/tasks.js';
 import { estimateToday, completionGains } from '/engine/tick.js';
+import { createProject, renameProject, deleteProject, tasksOf, moveTask, moveError, projectsCompleting } from '/engine/projects.js';
 
 const seedInput = /** @type {HTMLInputElement} */ (document.getElementById('seed'));
 /** The generated map, and the same map with the campaign's current owners. */
@@ -150,13 +154,40 @@ const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(
 
 const setTasks = (fn) => store.update((s) => ({ ...s, tasks: fn(s.tasks) }));
 
-const taskDialog = createTaskDialog(document.getElementById('task-dialog'), (fields, id) => {
-    const now = clockNow();
-    setTasks((tasks) =>
-        id ? tasks.map((t) => (t.id === id ? updateTask(t, fields) : t)) : [...tasks, createTask(fields, { id: newId(), now })],
-    );
-    notify(fields.title.trim(), 'info', id ? 'Task updated' : fields.recurring ? 'New daily task' : 'New task');
-});
+const projectTitle = (id) => store.get().projects.find((p) => p.id === id)?.title;
+
+// The list open in the task folder (on a phone: the list or the map on screen)
+const views = setupViews(document.getElementById('app'));
+/** The list a task is in. */
+const pageOf = (task) => (task.recurring ? 'streaks' : task.projectId ? 'projects' : 'todo');
+
+const taskDialog = createTaskDialog(
+    document.getElementById('task-dialog'),
+    (fields, id) => {
+        const now = clockNow();
+        const before = id ? store.get().tasks.find((t) => t.id === id) : null;
+        setTasks((tasks) =>
+            id ? tasks.map((t) => (t.id === id ? updateTask(t, fields) : t)) : [...tasks, createTask(fields, { id: newId(), now })],
+        );
+        const to = fields.recurring ? null : (fields.projectId ?? null);
+        const moved = before && (before.projectId ?? null) !== to;
+        const heading = moved
+            ? to
+                ? `Moved to ${projectTitle(to)}`
+                : 'Moved to the todo list'
+            : id
+              ? 'Task updated'
+              : to
+                ? `New task in ${projectTitle(to)}`
+                : fields.recurring
+                  ? 'New daily task'
+                  : 'New task';
+        notify(fields.title.trim(), 'info', heading);
+        // A new task, or one moved to another list: show it there
+        if (!id || moved || Boolean(before.recurring) !== Boolean(fields.recurring)) views.show(pageOf({ ...fields, projectId: to }));
+    },
+    () => store.get().projects,
+);
 
 /** Points a task brings if completed now (as shown on its badge). */
 function gainOf(id) {
@@ -166,6 +197,68 @@ function gainOf(id) {
 }
 
 const askConfirm = createConfirmDialog(document.getElementById('confirm-dialog'));
+
+/* ---------- Projects ---------- */
+
+const projectPanel = { list: document.getElementById('project-list'), medals: document.querySelector('[data-medal-case]') };
+
+const projectDialog = createProjectDialog(
+    document.getElementById('project-dialog'),
+    (fields, id) => {
+        store.update((s) => ({
+            ...s,
+            projects: id
+                ? s.projects.map((p) => (p.id === id ? renameProject(p, fields) : p))
+                : [...s.projects, createProject(fields, { id: newId(), now: clockNow() })],
+        }));
+        notify(fields.title.trim(), 'info', id ? 'Project updated' : 'New project');
+    },
+    // Every medal differs from the others: those to win and those won
+    () => [...store.get().projects.map((p) => p.medal), ...store.get().medals.map((m) => m.design)],
+);
+
+const projectCallbacks = {
+    onAdd: () => projectDialog.open(),
+    onEdit: (id) => projectDialog.open(store.get().projects.find((p) => p.id === id)),
+    onAddTask: (id) => taskDialog.open(null, 'once', id),
+    onDelete: (id) => {
+        const { projects, tasks } = store.get();
+        const project = projects.find((p) => p.id === id);
+        if (!project) return;
+        const count = tasksOf(id, tasks).length;
+        askConfirm({
+            title: 'Delete project',
+            message: `"${project.title}" and its medal will be deleted.${count ? ` Its ${count === 1 ? 'task goes' : `${count} tasks go`} back to the task lists.` : ''}`,
+            confirm: 'Delete',
+            danger: true,
+        }).then((yes) => {
+            if (!yes) return;
+            store.update((s) => ({ ...s, ...deleteProject(s, id) }));
+            notify(project.title, 'info', 'Project deleted');
+        });
+    },
+};
+document.querySelector('[data-add-project]').addEventListener('click', projectCallbacks.onAdd);
+
+// Tasks dragged into a project, or out of it (onto the todo list)
+setupTaskDrag(document.getElementById('sidebar'), {
+    openList: views.show,
+    check: (taskId, projectId) => {
+        const task = store.get().tasks.find((t) => t.id === taskId);
+        if (!task || (task.projectId ?? null) === projectId) return undefined;
+        return moveError(task, projectId, store.get().projects, clockNow());
+    },
+    onMove: (taskId, projectId) => {
+        const task = store.get().tasks.find((t) => t.id === taskId);
+        setTasks((tasks) => moveTask(tasks, taskId, projectId, store.get().projects, clockNow()));
+        playStack();
+        notify(task.title, 'info', projectId ? `Moved to ${projectTitle(projectId)}` : 'Moved to the todo list');
+    },
+    onRefused: (message) => {
+        playRefused();
+        notify(message, 'error', 'Cannot move it there');
+    },
+});
 // Every popup closes when clicking outside it (like Escape)
 for (const dialog of document.querySelectorAll('dialog.modal')) closeOnBackdrop(dialog);
 
@@ -219,8 +312,13 @@ function settle() {
     if (!map || settling) return;
     settling = true;
     try {
-        const { state, settlement } = settleGame(store.get(), { now: clockNow(), map: baseMap });
+        const { state, settlement, medals } = settleGame(store.get(), { now: clockNow(), map: baseMap });
         if (state !== store.get()) store.update(() => state);
+        // Medals without a report (no day to settle): a notice each
+        if (!settlement) {
+            for (const m of medals) notify(`For "${m.title}"${m.points ? `, and +${m.points} AP` : ''}`, 'success', `${m.design.name} won`);
+            if (medals.length) playMedal();
+        }
         const items = settlement ? [{ id: state.ledger.settledThrough, ...settlement }] : [];
         const fresh = items.filter((n) => !shownNews.has(n.id));
         if (fresh.length && !document.getElementById('dispatch-dialog').open) {
@@ -236,6 +334,7 @@ function settle() {
 function showNews(items) {
     const granted = items.flatMap((n) => n.granted);
     const reports = items.flatMap((n) => n.reports);
+    const medals = items.flatMap((n) => n.medals ?? []);
     const events = reports.map((r) => ({
         province: r.province,
         from: [...new Set(r.attackers.map((o) => o.before.province))],
@@ -243,7 +342,8 @@ function showNews(items) {
         color: map.factions[r.attackerFaction].color,
     }));
     playDispatch();
-    dispatch.show(granted, reports, map, (focusId) => {
+    if (medals.length) setTimeout(playMedal, 600);
+    dispatch.show(granted, reports, map, medals, (focusId) => {
         view.highlight(events);
         if (focusId !== null) view.focus(focusId);
         // The replay stays until the next click (anywhere) or Escape
@@ -272,14 +372,18 @@ function renderDate(now) {
 function renderAll() {
     const now = clockNow();
     renderDate(now);
-    const { tasks, ledger } = store.get();
+    const { tasks, ledger, projects, medals } = store.get();
     if (!map) return;
     const context = { provincesOwned: provincesOwned(), now };
-    renderTasks(panels, tasks, now, completionGains(tasks, context), taskCallbacks);
+    const gains = completionGains(tasks, context);
+    renderTasks(panels, tasks, now, gains, taskCallbacks);
+    renderProjects(projectPanel, { projects, tasks, medals }, now, gains, projectCallbacks, taskCallbacks);
     renderPoints(pointsEl, ledger.balance, estimateToday(tasks, context), {
         tasks,
         provincesOwned: context.provincesOwned,
-        completedToday: tasks.filter((t) => isDoneToday(t, now)).length,
+        // (a project's tasks count for nothing in the day: the project pays)
+        completedToday: tasks.filter((t) => !t.projectId && isDoneToday(t, now)).length,
+        projects: projectsCompleting(projects, tasks, now),
     });
 }
 
@@ -294,8 +398,10 @@ setInterval(() => {
     renderAll();
 }, 60 * 1000);
 
-setupPanelToggles(document.getElementById('sidebar'));
 setupButtonSounds(document);
+
+// On a phone, the date and the radio fold away (remembered here)
+setupTopbarFold(document.getElementById('app'), document.querySelector('[data-topbar-fold]'));
 
 // Test session indicator, with links to reset or leave it
 if (session) {
@@ -337,15 +443,6 @@ if (session) {
 for (const button of document.querySelectorAll('[data-add]')) {
     button.addEventListener('click', () => taskDialog.open(null, button.dataset.add));
 }
-
-// Mobile: the task panels replace the map instead of sitting beside it
-const app = document.getElementById('app');
-const viewToggle = document.getElementById('view-toggle');
-viewToggle.addEventListener('click', () => {
-    const open = app.classList.toggle('show-tasks');
-    viewToggle.setAttribute('aria-expanded', String(open));
-    viewToggle.textContent = open ? 'Map' : 'Tasks';
-});
 
 // (test sessions: a new campaign with the same options on another map)
 const regenerate = (seed) => startCampaign(seed, store.get().campaign?.setup ?? {});

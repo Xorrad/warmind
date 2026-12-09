@@ -2,6 +2,7 @@
  * @file "While you were away" popup: what the settled days brought.
  */
 
+import { medalSvg } from './medals.js';
 import { h } from './dom.js';
 
 /**
@@ -23,10 +24,11 @@ export function createDispatchDialog(dialog) {
      * @param {{ day: string, points: number }[]} granted
      * @param {(import('/engine/combat.js').BattleReport & { day: string })[]} reports
      * @param {import('/engine/mapgen.js').GameMap} map Map before the enemy turns (names, colours).
+     * @param {import('/engine/projects.js').Medal[]} medals Of the projects completed.
      * @param {(focusId: number|null) => void} [closed] Called when the popup closes, with the
      *   province picked in the report (or null).
      */
-    function show(granted, reports, map, closed) {
+    function show(granted, reports, map, medals, closed) {
         onClose = closed ?? null;
         const player = map.factions.find((f) => f.isPlayer);
         const swatch = (faction) => h('span', { class: 'swatch', style: `background:${map.factions[faction].color}` });
@@ -49,7 +51,9 @@ export function createDispatchDialog(dialog) {
         const date = (day) => new Date(`${day}T12:00`).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
 
         const sections = [];
-        const total = granted.reduce((s, g) => s + g.points, 0);
+        // The days, then the projects completed (their points come with their medal)
+        const paid = medals.filter((m) => m.points);
+        const total = granted.reduce((s, g) => s + g.points, 0) + paid.reduce((s, m) => s + m.points, 0);
         sections.push(
             h(
                 'section',
@@ -61,10 +65,39 @@ export function createDispatchDialog(dialog) {
                     ...granted.map((g) =>
                         h('li', {}, `${date(g.day)}: `, h('strong', { class: g.points ? 'pos' : 'neg' }, `+${g.points} AP`)),
                     ),
+                    ...paid.map((m) => h('li', {}, `Project "${m.title}" completed: `, h('strong', { class: 'pos' }, `+${m.points} AP`))),
                 ),
-                granted.length > 1 && h('p', { class: 'dispatch-total' }, `Total: +${total} AP`),
+                granted.length + paid.length > 1 && h('p', { class: 'dispatch-total' }, `Total: +${total} AP`),
             ),
         );
+
+        // Projects completed: their medals
+        if (medals.length) {
+            sections.push(
+                h(
+                    'section',
+                    { class: 'dispatch-medals' },
+                    h('h3', {}, medals.length > 1 ? 'Medals' : 'Medal'),
+                    h(
+                        'ul',
+                        {},
+                        ...medals.map((m) =>
+                            h(
+                                'li',
+                                {},
+                                medalSvg(m.design),
+                                h(
+                                    'span',
+                                    {},
+                                    h('strong', {}, m.design.name),
+                                    ` for completing "${m.title}" (${m.tasks} task${m.tasks > 1 ? 's' : ''})`,
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            );
+        }
 
         // Attacks on the player's land, then what the player lost
         const onUs = reports.filter((r) => r.defenderFaction === player.id);

@@ -442,55 +442,8 @@
     overflow: hidden;
 }
 
-.panel-todo {
-    background: var(--panel-todo);
-}
-
-/* Share of the sidebar height; a collapsed panel shrinks to its header */
-.panel-todo {
-    flex: 2 1 0;
-}
-
-.panel-streaks,
-.panel-completed {
-    flex: 1 1 0;
-}
-
-.panel.collapsed {
-    flex: 0 0 auto;
-}
-
-.panel.collapsed .task-list {
-    display: none;
-}
-
-/* Maximized (double-click on a header): it fills the sidebar, the others
-   shrink to their headers */
-.sidebar.has-maximized .panel {
-    flex: 0 0 auto;
-}
-
-.sidebar.has-maximized .panel:not(.maximized) .task-list {
-    display: none;
-}
-
-.sidebar.has-maximized .panel.maximized {
-    flex: 1 1 0;
-}
-
-.panel.maximized .task-list {
-    display: block;
-}
-
 .task-sentinel {
     height: 1px;
-}
-
-@media (max-width: 720px) {
-    .panel,
-    .panel.collapsed {
-        flex: 0 0 auto;
-    }
 }
 
 .panel-actions {
@@ -545,15 +498,6 @@
 .icon-btn[aria-pressed='true'] {
     border-color: var(--border);
     background: var(--surface);
-}
-
-/* Chevron: down when open, right when collapsed or shrunk */
-.panel-collapse svg {
-    transition: transform 0.15s;
-}
-
-.panel-collapse[aria-expanded='false'] svg {
-    transform: rotate(-90deg);
 }
 
 .panel-head {
@@ -1595,7 +1539,6 @@ h3,
 .shortcuts button,
 .modal-actions button,
 .session-skip,
-.view-toggle,
 .action {
     --sheet: var(--paper-light);
     border: 0;
@@ -1629,7 +1572,6 @@ h3,
 /* Stamped (red) buttons */
 .modal-actions .primary,
 .auth-form button.primary,
-.view-toggle,
 .action.active,
 .action.active:hover:not(:disabled) {
     --sheet: var(--stamp-red);
@@ -1697,6 +1639,7 @@ input[type='radio'] {
 
 .points-popover,
 .province-info,
+.medal-card,
 .action-bar {
     --sheet: var(--paper-light);
     border: 0;
@@ -1745,18 +1688,6 @@ input[type='radio'] {
     overflow: visible;
     /* Room for the shadow of the slips */
     padding-bottom: 4px;
-}
-
-.panel-todo {
-    --sheet: #e0c897;
-}
-
-.panel-streaks {
-    --sheet: #d9bf8c;
-}
-
-.panel-completed {
-    --sheet: #d3b986;
 }
 
 .task-list {
@@ -2356,13 +2287,6 @@ input[type='radio'] {
     font-size: 0.75rem;
 }
 
-/* A collapsed folder (or one shrunk by a maximized one) keeps a strip of
-   its body under the tabs, so it still reads as a folder */
-.panel.collapsed,
-.sidebar.has-maximized .panel:not(.maximized) {
-    padding-bottom: 16px;
-}
-
 /* ---------- Notices: slips pinned to the top left of the map ---------- */
 
 .notices {
@@ -2456,33 +2380,40 @@ input[type='radio'] {
     }
 }
 
-/* ---------- Top bar: today's date and the campaign turn ---------- */
+/* ---------- Top bar: today's date and the campaign turn ----------
+   A set with the radio: the same wooden case (see .radio), a lit screen
+   showing the turn above the date. */
 
 .campaign-date {
-    display: grid;
-    line-height: 1.15;
+    justify-content: center;
+}
+
+.date-screen {
+    width: auto;
+    min-width: 150px;
+    padding: 2px 10px;
     text-align: center;
 }
 
-.campaign-date small {
-    font-family: var(--font-display);
-    font-size: 0.66rem;
-    letter-spacing: 0.14em;
+.date-turn {
+    font-size: 9px;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--ink-muted);
 }
 
-.campaign-date strong {
-    color: var(--stamp-red);
+.date-turn strong {
+    font-size: 10px;
 }
 
-.campaign-date time {
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: 1.05rem;
-    letter-spacing: 0.08em;
+.date-screen time {
+    font-size: 13px;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
-    white-space: nowrap;
+}
+
+/* The fold button: on a phone only */
+.topbar-fold {
+    display: none;
 }
 
 /* ---------- Map furniture: compass rose, scale ruler, zoom ---------- */
@@ -3420,7 +3351,8 @@ body.setting-up .modal.new-game::backdrop {
    In the top bar, by the date: a flat wooden front, its speaker grille,
    a backlit screen, three bakelite keys and a volume knob. */
 
-.radio {
+.radio,
+.campaign-date {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -3470,7 +3402,8 @@ body.setting-up .modal.new-game::backdrop {
 }
 
 /* The screen: dark segments on a green backlight, a faint grid of pixels */
-.radio-screen {
+.radio-screen,
+.date-screen {
     flex: none;
     width: 112px;
     height: 30px;
@@ -3616,4 +3549,531 @@ body.setting-up .modal.new-game::backdrop {
     margin-left: -1px;
     border-radius: 1px;
     background: #eadcbc;
+}
+
+/* ---------- Projects panel (projects.js) ----------
+   Each project is a manila sheet in the folder, its task slips on it;
+   completed ones carry their medal. The medal case sits on top. */
+
+.project-panel {
+    display: flex;
+    flex-direction: column;
+}
+
+.project-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.project {
+    --sheet: #e6d4a8;
+    margin-top: 8px;
+    padding: 6px 8px 8px 6px;
+}
+
+.project:nth-child(odd) {
+    transform: rotate(-0.2deg);
+}
+
+.project.overdue {
+    --sheet: #e8cfb0;
+}
+
+.project-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.project-fold {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.project-fold svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.15s;
+}
+
+.project.unfolded .project-fold svg {
+    transform: rotate(90deg);
+}
+
+.project-title {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+button.project-title {
+    cursor: pointer;
+}
+
+button.project-title:hover {
+    text-decoration: underline;
+}
+
+.project-count {
+    flex: none;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-muted);
+}
+
+.project-add {
+    flex: none;
+    width: 24px;
+    height: 22px;
+    padding: 0;
+    color: var(--stamp-red);
+    font-size: 1rem;
+    line-height: 1;
+}
+
+/* The progress bar, and what the project pays, on one line */
+.project-meta {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 4px 0 0 28px;
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+}
+
+.project-meter {
+    flex: 1 1 auto;
+    min-width: 40px;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(110, 70, 25, 0.2);
+    overflow: hidden;
+}
+
+.project-meter > span {
+    display: block;
+    height: 100%;
+    background: var(--success);
+}
+
+.project-tasks {
+    display: none;
+    margin: 0;
+    padding: 0 0 2px 22px;
+    list-style: none;
+}
+
+.project.unfolded .project-tasks {
+    display: block;
+}
+
+/* Every medal won, in the top bar: hovering one shows its card. It takes
+   the room left in the bar, and shows as many medals as fit (projects.js) */
+.medal-case {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    /* (room inside the clip for a medal lifted on hover) */
+    margin: -6px 0;
+    padding: 6px 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1px;
+}
+
+.medal-case[hidden] {
+    display: none;
+}
+
+.medal-case-item {
+    padding: 0 1px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    cursor: help;
+    transition: transform 0.12s;
+}
+
+.medal-case-item:hover,
+.medal-case-item:focus-visible {
+    transform: translateY(-2px) rotate(-3deg);
+}
+
+.medal-case .medal {
+    display: block;
+    width: 24px;
+    height: 35px;
+    filter: drop-shadow(0 1px 1px rgba(40, 25, 10, 0.35));
+}
+
+.medal-case-arrow {
+    align-self: stretch;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.medal-case-arrow:hover {
+    color: var(--stamp-red);
+}
+
+/* At an end, the arrow keeps its room: the medals stay in place */
+.medal-case-arrow.spent {
+    visibility: hidden;
+}
+
+.medal-case {
+    flex-wrap: nowrap;
+}
+
+.medal {
+    overflow: visible;
+}
+
+/* The card of a medal: the medal large, its name, the project's tasks */
+.medal-card {
+    position: fixed;
+    z-index: 50;
+    display: flex;
+    gap: 12px;
+    max-width: 320px;
+    padding: 12px 14px;
+    /* Torn paper, like the province card (paper.js) */
+    color: var(--ink);
+    pointer-events: none;
+}
+
+.medal-card[hidden] {
+    display: none;
+}
+
+.medal-card-medal .medal {
+    width: 64px;
+    height: 93px;
+    filter: drop-shadow(0 2px 2px rgba(40, 25, 10, 0.35));
+}
+
+.medal-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.medal-card-name {
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    letter-spacing: 0.03em;
+}
+
+.medal-card-for {
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+}
+
+.medal-card-tasks {
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.8rem;
+}
+
+/* The check beside the title, on its first line; a long title wraps under
+   its own text */
+.medal-card-tasks li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35em;
+}
+
+.medal-card-tasks li::before {
+    content: '✓';
+    flex: none;
+    color: var(--stamp-red);
+}
+
+/* The project popup: its medal, and another design */
+.medal-pick-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.medal-pick-medal .medal {
+    display: block;
+    width: 52px;
+    height: 75px;
+    filter: drop-shadow(0 2px 2px rgba(40, 25, 10, 0.35));
+}
+
+.medal-pick-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+}
+
+/* The medal's name: typed in, or the design's own as the placeholder */
+.medal-pick-text input {
+    box-sizing: border-box;
+    width: 100%;
+    font-family: var(--font-display);
+    letter-spacing: 0.03em;
+}
+
+.medal-pick-text input::placeholder {
+    color: var(--ink);
+    opacity: 0.75;
+}
+
+/* Dragging tasks in and out of projects */
+.task[draggable='true'] {
+    cursor: grab;
+}
+
+.task.dragging {
+    opacity: 0.45;
+}
+
+.drop-ok {
+    outline: 2px dashed var(--success);
+    outline-offset: 2px;
+}
+
+.drop-refused {
+    outline: 2px dashed var(--danger);
+    outline-offset: 2px;
+}
+
+/* A project's task done on an earlier day: done for good */
+.task.locked .task-check {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.dispatch-medals li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.dispatch-medals .medal {
+    flex: none;
+    width: 28px;
+    height: 41px;
+    filter: drop-shadow(0 1px 1px rgba(40, 25, 10, 0.35));
+}
+
+/* ---------- The task folder: a tab per list (views.js) ----------
+   The folder's outline rises into a tab around each tab button (paper.js);
+   the tabs behind sit a little lower. The list open fills the folder. */
+
+.folder {
+    flex: 1 1 0;
+    --sheet: #dfc694;
+}
+
+.panel-head:has(.folder-tabs) {
+    padding: 0 6px;
+}
+
+.folder-tabs {
+    display: flex;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+}
+
+.folder-tab {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-top: 5px;
+    padding: 7px 7px 5px;
+    border: 0;
+    background: none;
+    color: var(--ink-muted);
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.folder-tab.active {
+    margin-top: 0;
+    padding-bottom: 10px;
+    color: var(--ink);
+}
+
+.folder-tab:hover {
+    color: var(--stamp-red);
+}
+
+.folder-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.folder-tab .count {
+    min-width: 1.5em;
+    margin-left: 0;
+    padding: 0 4px;
+    font-size: 0.68rem;
+}
+
+.folder-tab:not(.active) .count {
+    opacity: 0.75;
+}
+
+.folder-page {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    border-top: 1px solid rgba(110, 70, 25, 0.25);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 230, 0.5);
+}
+
+.folder-page[hidden] {
+    display: none;
+}
+
+/* What the list holds, and the button to add to it */
+.page-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 34px;
+    padding: 4px 10px 2px 14px;
+}
+
+.page-hint {
+    overflow: hidden;
+    font-size: 0.78rem;
+    font-style: italic;
+    color: var(--ink-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.page-tools .add {
+    flex: none;
+    padding: 3px 8px;
+    border: 0;
+    background: transparent;
+    color: var(--stamp-red);
+    font-family: var(--font-display);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+}
+
+.page-tools .add:hover {
+    color: #6e1610;
+    text-decoration: underline 1.5px;
+    text-underline-offset: 3px;
+}
+
+/* The todo list's tab takes a task dragged out of a project */
+.folder-tab.drop-ok,
+.folder-tab.drop-refused {
+    outline-offset: -3px;
+}
+
+/* ---------- Phone: the map and each list, one at a time ---------- */
+
+.mobile-tabs {
+    display: none;
+}
+
+@media (max-width: 720px) {
+    /* The bar at the bottom switches; the folder needs no tabs of its own */
+    .folder-tabs {
+        display: none;
+    }
+
+    .mobile-tabs {
+        --sheet: #e3d3ae;
+        position: fixed;
+        left: 6px;
+        right: 6px;
+        bottom: 6px;
+        z-index: 10;
+        display: flex;
+        gap: 2px;
+        padding: 6px 6px 7px;
+    }
+
+    .mobile-tabs button {
+        --sheet: var(--paper-light);
+        display: flex;
+        flex: 1 1 0;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        padding: 5px 2px 4px;
+        border: 0;
+        background: none;
+        color: var(--ink);
+        font-family: var(--font-display);
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0;
+        cursor: pointer;
+    }
+
+    .mobile-tabs button.active {
+        --sheet: var(--stamp-red);
+        color: var(--on-accent);
+    }
+
+    .mobile-tabs .count {
+        margin: 0;
+        font-size: 0.62rem;
+    }
+
+    .mobile-tabs button.active .count {
+        --sheet: var(--paper-light);
+        color: var(--stamp-red);
+    }
 }

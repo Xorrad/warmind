@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { generateDemoData } from '../engine/demo.js';
-import { validateTask, partitionTasks, isOverdue, isDoneToday, streakOf } from '../engine/tasks.js';
+import { validateTask, partitionTasks, isOverdue, isDoneToday, streakOf, dayKey } from '../engine/tasks.js';
+import { progressOf, settleProjects } from '../engine/projects.js';
 
 const now = new Date(2026, 10, 12, 10, 0);
-const { tasks, ledger } = generateDemoData({ now });
+const demo = generateDemoData({ now });
+const { tasks, ledger, projects } = demo;
 
 describe('generateDemoData', () => {
     it('fills every panel with a sizeable list', () => {
@@ -36,9 +38,29 @@ describe('generateDemoData', () => {
         expect(kept.length && atRisk.length && none.length).toBeGreaterThan(0);
     });
 
+    it('has ten medals won before, all different, none from the future', () => {
+        expect(demo.medals).toHaveLength(10);
+        expect(new Set(demo.medals.map((m) => m.design.name)).size).toBe(10);
+        expect(new Set(demo.medals.map((m) => m.id)).size).toBe(10);
+        for (const m of demo.medals) {
+            expect(m.awardedOn < dayKey(now)).toBe(true);
+            expect(m.taskTitles).toHaveLength(m.tasks);
+        }
+    });
+
+    it('has a project under way: some tasks done, none overdue, not completed by the settlement', () => {
+        expect(projects).toHaveLength(1);
+        const progress = progressOf(projects[0], tasks, now);
+        expect(progress).toMatchObject({ total: 5, done: 2, overdue: 0, completesOn: null });
+        expect(settleProjects({ projects, tasks, medals: demo.medals }, now).awarded).toEqual([]);
+        for (const t of tasks.filter((x) => x.projectId)) {
+            if (t.completedAt) expect(Date.parse(t.createdAt)).toBeLessThan(Date.parse(t.completedAt));
+        }
+    });
+
     it('leaves days to settle and is deterministic for a given seed', () => {
         expect(ledger.settledThrough).toBe('2026-11-09');
-        expect(generateDemoData({ now })).toEqual({ tasks, ledger });
+        expect(generateDemoData({ now })).toEqual(demo);
         expect(generateDemoData({ now, seed: 'other' }).tasks).not.toEqual(tasks);
     });
 });

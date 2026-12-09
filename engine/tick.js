@@ -72,7 +72,8 @@ export function completionGains(tasks, context) {
     const gains = new Map();
     for (const task of tasks) {
         const open = task.recurring ? !isDoneToday(task, context.now) : !isCompleted(task, context.now);
-        if (!open || !existsAt(task, context.now)) continue;
+        // (a project's task adds nothing to the day: the project pays when completed)
+        if (!open || !existsAt(task, context.now) || task.projectId) continue;
         const after = tasks.map((t) => (t === task ? toggleDone(t, context.now) : t));
         gains.set(task.id, estimateToday(after, context).total - current);
     }

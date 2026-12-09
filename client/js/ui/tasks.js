@@ -1,9 +1,11 @@
 /**
- * @file Todo / Streaks / Completed side panels.
+ * @file Todo / Streaks / Completed side panels (and the task rows of the
+ * Projects panel, see projects.js).
  */
 
 import { TASKS } from '/engine/config.js';
 import { partitionTasks, isOverdue, isDoneToday, streakOf, daysLeft } from '/engine/tasks.js';
+import { isLocked, canJoin } from '/engine/projects.js';
 import { h } from './dom.js';
 import { playCrossOut, playUncross } from './sound.js';
 
@@ -93,8 +95,7 @@ export function renderTasks(panels, tasks, now, gains, callbacks) {
         completed: completed.length,
     };
     for (const [name, n] of Object.entries(counts)) {
-        const count = document.querySelector(`[data-count="${name}"]`);
-        if (count) count.textContent = String(n);
+        for (const count of document.querySelectorAll(`[data-count="${name}"]`)) count.textContent = String(n);
     }
 }
 
@@ -145,18 +146,38 @@ function fillPaged(container, tasks, ctx, emptyText) {
     container.replaceChildren(...rows, ...(state.shown < tasks.length ? [state.sentinel] : []));
 }
 
-function taskItem(task, { now, gains, callbacks: { onToggle, onEdit, onDelete } }) {
+/**
+ * One task: its checkbox, title and due date (a button that edits it),
+ * points badge, streak and delete button. Also used in the projects panel.
+ * @param {import('/engine/tasks.js').Task} task
+ * @param {{ now: Date, gains: Map<string, number>, callbacks: TaskCallbacks }} ctx
+ */
+export function taskItem(task, { now, gains, callbacks: { onToggle, onEdit, onDelete } }) {
     const overdue = isOverdue(task, now);
     const done = (task.recurring ? isDoneToday(task, now) : task.completedAt !== null) || striking.has(task.id);
     const dueToday = !task.recurring && !done && !overdue && new Date(task.dueAt).toDateString() === now.toDateString();
+    // A project's task done on an earlier day stays done, and in its project
+    const locked = isLocked(task, now);
+    // Dragged into a project (a task still to do), or out of one
+    const draggable = !task.recurring && !locked && (Boolean(task.projectId) || canJoin(task));
     return h(
         'li',
-        { class: `task${overdue ? ' overdue' : ''}${dueToday ? ' due-today' : ''}${done ? ' done' : ''}${task.recurring ? ' daily' : ''}` },
+        {
+            class: `task${overdue ? ' overdue' : ''}${dueToday ? ' due-today' : ''}${done ? ' done' : ''}${task.recurring ? ' daily' : ''}${locked ? ' locked' : ''}`,
+            'data-task-id': task.id,
+            draggable: draggable ? 'true' : false,
+        },
         h('input', {
             type: 'checkbox',
             class: 'task-check',
             checked: done,
-            'aria-label': done ? `Mark "${task.title}" as not done` : `Mark "${task.title}" as done`,
+            disabled: locked,
+            title: locked ? 'Done on an earlier day: it counts for its project' : false,
+            'aria-label': locked
+                ? `"${task.title}" is done (on an earlier day)`
+                : done
+                  ? `Mark "${task.title}" as not done`
+                  : `Mark "${task.title}" as done`,
             onchange: (e) => onCheck(e, task, done && !striking.has(task.id), onToggle),
         }),
         h(
@@ -248,75 +269,6 @@ function formatRelative(date, now) {
     if (days < 30) return relative.format(-Math.round(days / 7), 'week');
     if (days < 365) return relative.format(-Math.round(days / 30), 'month');
     return relative.format(-Math.round(days / 365), 'year');
-}
-
-const PANELS_KEY = 'warmind.panels.v1';
-
-/**
- * Wire the collapse and maximize buttons of each panel header. A maximized
- * panel fills the sidebar and the others shrink to their headers. Which
- * panels are collapsed is remembered in this browser; maximizing is not.
- * @param {HTMLElement} sidebar
- */
-export function setupPanelToggles(sidebar) {
-    let collapsed = {};
-    try {
-        collapsed = JSON.parse(localStorage.getItem(PANELS_KEY)) ?? {};
-    } catch {
-        // Storage unavailable: everything starts expanded
-    }
-    const save = () => {
-        try {
-            localStorage.setItem(PANELS_KEY, JSON.stringify(collapsed));
-        } catch {
-            // Not remembered, still works
-        }
-    };
-    const panels = [...sidebar.querySelectorAll('.panel')];
-    const label = (panel) => panel.querySelector('h2').firstChild.textContent.trim();
-
-    /** Reflect the collapsed / maximized state on the panels and their buttons. */
-    const sync = () => {
-        const maximized = panels.find((p) => p.classList.contains('maximized'));
-        sidebar.classList.toggle('has-maximized', Boolean(maximized));
-        for (const panel of panels) {
-            const name = panel.querySelector('[data-panel-collapse]').dataset.panelCollapse;
-            panel.classList.toggle('collapsed', Boolean(collapsed[name]));
-            const open = maximized ? panel === maximized : !collapsed[name];
-            const collapse = panel.querySelector('[data-panel-collapse]');
-            collapse.setAttribute('aria-expanded', String(open));
-            collapse.setAttribute('aria-label', `${open ? 'Collapse' : 'Expand'} ${label(panel)}`);
-            collapse.title = open ? 'Collapse' : 'Expand';
-            const max = panel.querySelector('[data-panel-maximize]');
-            const isMax = panel === maximized;
-            max.setAttribute('aria-pressed', String(isMax));
-            max.setAttribute('aria-label', `${isMax ? 'Restore' : 'Maximize'} ${label(panel)}`);
-            max.title = isMax ? 'Restore' : 'Maximize';
-        }
-    };
-
-    for (const panel of panels) {
-        const name = panel.querySelector('[data-panel-collapse]').dataset.panelCollapse;
-        panel.querySelector('[data-panel-collapse]').addEventListener('click', () => {
-            const maximized = panels.find((p) => p.classList.contains('maximized'));
-            if (maximized) {
-                // Leave the maximized layout; a shrunk panel comes back opened
-                maximized.classList.remove('maximized');
-                if (panel !== maximized) collapsed[name] = false;
-                else collapsed[name] = true;
-            } else {
-                collapsed[name] = !collapsed[name];
-            }
-            save();
-            sync();
-        });
-        panel.querySelector('[data-panel-maximize]').addEventListener('click', () => {
-            const isMax = panel.classList.contains('maximized');
-            for (const p of panels) p.classList.toggle('maximized', !isMax && p === panel);
-            sync();
-        });
-    }
-    sync();
 }
 
 /** "today 18:00", "tomorrow 09:00", "in 3 days", "Fri 14 Nov"… */
