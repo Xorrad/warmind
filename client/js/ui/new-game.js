@@ -13,6 +13,8 @@ import { SETUP, FACTIONS, TERRAINS } from '/engine/config.js';
 import { generateMap } from '/engine/mapgen.js';
 import { newMapOptions, normalizeSetup } from '/engine/setup.js';
 import { h } from './dom.js';
+import { applyVision } from '../colors.js';
+import { prefs } from '../prefs.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs) => {
@@ -160,7 +162,7 @@ export function createNewGameDialog(dialog, onStart) {
         clearTimeout(timer);
         preview.classList.add('stale');
         timer = setTimeout(() => {
-            previewMap = generateMap(newMapOptions(seed, setup));
+            previewMap = applyVision(generateMap(newMapOptions(seed, setup)), prefs.get().vision);
             drawPreview(preview, previewMap);
             shown = key;
             preview.classList.remove('stale');
