@@ -28,6 +28,8 @@ import { renderVersion, renderPoints, setupPointsPopover } from './ui/topbar.js'
 import { renderTasks, setupPanelToggles } from './ui/tasks.js';
 import { createTaskDialog, createConfirmDialog, closeOnBackdrop } from './ui/modals.js';
 import { createSettingsDialog } from './ui/settings.js';
+import { applyVision } from './colors.js';
+import { prefs } from './prefs.js';
 import { createNewGameDialog, randomSeed } from './ui/new-game.js';
 import { store, session, saveStatus, stopSaving } from './store.js';
 import { now as clockNow, canSkip, skipDays, skippedDays } from './clock.js';
@@ -91,7 +93,7 @@ async function load(options, setup = null) {
         history.replaceState(null, '', url);
     }
 
-    baseMap = generateMap(options);
+    baseMap = applyVision(generateMap(options), prefs.get().vision);
     map = null;
     mapCampaign = null;
     game.reset();
@@ -409,6 +411,15 @@ const settings = createSettingsDialog(document.getElementById('settings-dialog')
         await deleteAccount(password);
         stopSaving();
         location.replace('/login/');
+    },
+    onVision() {
+        if (!baseMap) return;
+        // (the displayed map shares the factions: recoloured with them)
+        applyVision(baseMap, prefs.get().vision);
+        // (while the map is drawn, the drawing takes the new colours)
+        if (!map || document.getElementById('map').classList.contains('drawing')) return;
+        view.recolor(map);
+        game.refresh();
     },
 });
 document.querySelector('[data-settings-open]').addEventListener('click', () => settings.open());

@@ -3207,18 +3207,21 @@ input[type='radio'] {
     gap: 14px;
 }
 
-.new-game .segmented {
+.new-game .segmented,
+.settings .segmented {
     flex-direction: column;
     gap: 4px;
 }
 
-.new-game .choices {
+.new-game .choices,
+.settings .choices {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 14px;
 }
 
-.new-game .choices label {
+.new-game .choices label,
+.settings .choices label {
     white-space: nowrap;
     cursor: pointer;
 }

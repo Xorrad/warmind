@@ -1,10 +1,12 @@
 /**
- * @file The settings popup: sound volumes (kept on this device), and the
- * account: start over (reset) or delete it.
+ * @file The settings popup: sound volumes and colour vision (kept on this
+ * device), and the account: start over (reset) or delete it.
  */
 
 import { prefs } from '../prefs.js';
 import { playCrossOut } from './sound.js';
+import { VISIONS } from '../colors.js';
+import { h } from './dom.js';
 
 /**
  * Wire the settings popup.
@@ -12,9 +14,10 @@ import { playCrossOut } from './sound.js';
  * @param {object} actions
  * @param {() => Promise<void>} actions.onReset Asks, then wipes the game (and starts a new one).
  * @param {(password: string) => Promise<void>} actions.onDelete Deletes the account; throws with a message to show.
+ * @param {() => void} actions.onVision The colour vision changed (in prefs): recolour.
  * @returns {{ open: () => void }}
  */
-export function createSettingsDialog(dialog, { onReset, onDelete }) {
+export function createSettingsDialog(dialog, { onReset, onDelete, onVision }) {
     const sliders = {
         music: dialog.querySelector('input[name="music"]'),
         effects: dialog.querySelector('input[name="effects"]'),
@@ -28,6 +31,32 @@ export function createSettingsDialog(dialog, { onReset, onDelete }) {
     }
     // A sample of the new volume, once the slider is let go
     sliders.effects.addEventListener('change', () => playCrossOut());
+
+    // Colour vision: the map follows at once
+    const visionHint = dialog.querySelector('[data-vision-hint]');
+    dialog
+        .querySelector('[data-vision] legend')
+        .after(
+            h(
+                'div',
+                { class: 'choices' },
+                ...Object.entries(VISIONS).map(([value, v]) =>
+                    h('label', { title: v.hint }, h('input', { type: 'radio', name: 'vision', value }), ` ${v.label}`),
+                ),
+            ),
+        );
+    const visions = [...dialog.querySelectorAll('input[name="vision"]')];
+    const showVision = (vision) => {
+        for (const input of visions) input.checked = input.value === vision;
+        visionHint.textContent = VISIONS[vision].hint;
+    };
+    for (const input of visions) {
+        input.addEventListener('change', () => {
+            prefs.set({ vision: input.value });
+            showVision(input.value);
+            onVision();
+        });
+    }
 
     const deleteForm = dialog.querySelector('[data-delete-form]');
     const password = deleteForm.elements.password;
@@ -67,6 +96,7 @@ export function createSettingsDialog(dialog, { onReset, onDelete }) {
                 sliders[name].value = String(Math.round(p[name] * 100));
                 show(name);
             }
+            showVision(p.vision);
             deleteForm.hidden = true;
             deleteOpen.hidden = false;
             password.value = '';
