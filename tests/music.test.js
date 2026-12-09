@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { readPlaylist, shuffled } from '../client/js/ui/music.js';
+import { readPlaylist, shuffled, mediaInfo } from '../client/js/ui/music.js';
 import { createRng } from '../engine/rng.js';
 
 describe('readPlaylist', () => {
@@ -57,5 +57,17 @@ describe('the playlist', () => {
 
     it('stays small (background tracks, under 2 MB each)', () => {
         for (const t of tracks) expect(fs.statSync(new URL(t.file, folder)).size).toBeLessThan(2 * 1024 * 1024);
+    });
+});
+
+describe('mediaInfo', () => {
+    it('splits the piece from its composer', () => {
+        expect(mediaInfo({ title: 'Clair de lune (Debussy)' })).toEqual({
+            title: 'Clair de lune',
+            artist: 'Debussy',
+            album: 'WarMind radio',
+        });
+        expect(mediaInfo({ title: 'Nocturne in E-flat major, Op. 9 No. 2 (Chopin)' }).title).toBe('Nocturne in E-flat major, Op. 9 No. 2');
+        expect(mediaInfo({ title: 'A march' })).toEqual({ title: 'A march', artist: '', album: 'WarMind radio' });
     });
 });

@@ -30,6 +30,7 @@ import { createTaskDialog, createConfirmDialog, closeOnBackdrop } from './ui/mod
 import { createSettingsDialog } from './ui/settings.js';
 import { setupButtonSounds, playDispatch } from './ui/sound.js';
 import { createMusicPlayer } from './ui/music.js';
+import { createRadio } from './ui/radio.js';
 import { applyVision } from './colors.js';
 import { prefs } from './prefs.js';
 import { createNewGameDialog, randomSeed } from './ui/new-game.js';
@@ -60,6 +61,10 @@ const view = createMapView(document.getElementById('map'), {
     onSelect: (province) => game.selectProvince(province),
     onUnitClick: (unitId, event) => game.selectUnit(unitId, event),
 });
+
+// The music, and the radio in the top bar that plays it
+const music = createMusicPlayer();
+createRadio(document.getElementById('radio'), music);
 const game = createGameController({
     view,
     store,
@@ -428,7 +433,7 @@ const settings = createSettingsDialog(
             game.refresh();
         },
     },
-    createMusicPlayer(),
+    music,
 );
 document.querySelector('[data-settings-open]').addEventListener('click', () => settings.open());
 

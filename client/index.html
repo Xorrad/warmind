@@ -41,6 +41,8 @@
                     <a data-session-exit href="#">Exit</a>
                 </div>
                 <span class="topbar-divider push" aria-hidden="true"></span>
+                <!-- The radio (radio.js): it plays the music -->
+                <div class="radio-slot" id="radio"></div>
                 <div class="campaign-date" aria-live="polite">
                     <small>Campaign turn <strong data-campaign-turn>1</strong></small>
                     <time data-campaign-date></time>
@@ -247,9 +249,6 @@
             <div class="modal-body">
                 <div class="settings-head">
                     <h2 id="settings-dialog-title">Settings</h2>
-                    <div class="modal-actions">
-                        <button type="button" class="secondary" data-settings-close>Done</button>
-                    </div>
                 </div>
 
                 <section class="settings-section" aria-labelledby="settings-sound">
@@ -307,6 +306,10 @@
                         <button type="submit" class="menu-btn danger">Delete my account</button>
                     </form>
                 </section>
+
+                <div class="modal-actions settings-foot">
+                    <button type="button" class="secondary" data-settings-close>Done</button>
+                </div>
             </div>
         </dialog>
 

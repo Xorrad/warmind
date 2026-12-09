@@ -18,5 +18,15 @@
         "file": "sousa.mp3",
         "title": "The Washington Post (Sousa)",
         "credit": "United States Marine Band; public domain"
+    },
+    {
+        "file": "sacred-war.mp3",
+        "title": "The Sacred War (Alexandrov, Lebedev-Kumach)",
+        "credit": "1941 recording; public domain"
+    },
+    {
+        "file": "slavianka.mp3",
+        "title": "Farewell of Slavianka (Agapkin)",
+        "credit": "United States Coast Guard Band; public domain"
     }
 ]
