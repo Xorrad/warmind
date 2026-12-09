@@ -257,12 +257,20 @@
                     <label class="field">
                         <span>Music volume <output data-volume="music"></output></span>
                         <input name="music" type="range" min="0" max="100" step="5" />
-                        <small class="hint">No music yet: it will play at this volume.</small>
+                        <small class="hint" data-music-hint>No music yet.</small>
+                    </label>
+                    <label class="check">
+                        <input name="musicInBackground" type="checkbox" />
+                        <span
+                            >Keep playing in the background<small class="hint"
+                                >When you switch to another tab or minimise the window.</small
+                            ></span
+                        >
                     </label>
                     <label class="field">
                         <span>Sound effects volume <output data-volume="effects"></output></span>
                         <input name="effects" type="range" min="0" max="100" step="5" />
-                        <small class="hint">The pen crossing tasks out. Kept on this device.</small>
+                        <small class="hint">Buttons, tasks, orders to your units and battles. Kept on this device.</small>
                     </label>
                 </section>
 

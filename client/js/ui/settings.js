@@ -4,7 +4,6 @@
  */
 
 import { prefs } from '../prefs.js';
-import { playCrossOut } from './sound.js';
 import { VISIONS } from '../colors.js';
 import { h } from './dom.js';
 
@@ -15,9 +14,10 @@ import { h } from './dom.js';
  * @param {() => Promise<void>} actions.onReset Asks, then wipes the game (and starts a new one).
  * @param {(password: string) => Promise<void>} actions.onDelete Deletes the account; throws with a message to show.
  * @param {() => void} actions.onVision The colour vision changed (in prefs): recolour.
+ * @param {ReturnType<import('./music.js').createMusicPlayer>} [music] Its track, under the music volume.
  * @returns {{ open: () => void }}
  */
-export function createSettingsDialog(dialog, { onReset, onDelete, onVision }) {
+export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, music) {
     const sliders = {
         music: dialog.querySelector('input[name="music"]'),
         effects: dialog.querySelector('input[name="effects"]'),
@@ -29,8 +29,23 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision }) {
             show(name);
         });
     }
-    // A sample of the new volume, once the slider is let go
-    sliders.effects.addEventListener('change', () => playCrossOut());
+
+    // Music while the page is hidden
+    const background = dialog.querySelector('input[name="musicInBackground"]');
+    background.addEventListener('change', () => prefs.set({ musicInBackground: background.checked }));
+
+    // What the music is playing
+    const musicHint = dialog.querySelector('[data-music-hint]');
+    const showMusic = () => {
+        const track = music?.current();
+        musicHint.textContent = !music?.tracks().length
+            ? 'No music yet.'
+            : track
+              ? `Now playing: ${track.title}${track.credit ? ` (${track.credit})` : ''}.`
+              : 'Music plays after your first click, with a pause between tracks.';
+    };
+    music?.onChange(showMusic);
+    showMusic();
 
     // Colour vision: the map follows at once
     const visionHint = dialog.querySelector('[data-vision-hint]');
@@ -96,6 +111,7 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision }) {
                 sliders[name].value = String(Math.round(p[name] * 100));
                 show(name);
             }
+            background.checked = p.musicInBackground;
             showVision(p.vision);
             deleteForm.hidden = true;
             deleteOpen.hidden = false;

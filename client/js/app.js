@@ -28,6 +28,8 @@ import { renderVersion, renderPoints, setupPointsPopover } from './ui/topbar.js'
 import { renderTasks, setupPanelToggles } from './ui/tasks.js';
 import { createTaskDialog, createConfirmDialog, closeOnBackdrop } from './ui/modals.js';
 import { createSettingsDialog } from './ui/settings.js';
+import { setupButtonSounds, playDispatch } from './ui/sound.js';
+import { createMusicPlayer } from './ui/music.js';
 import { applyVision } from './colors.js';
 import { prefs } from './prefs.js';
 import { createNewGameDialog, randomSeed } from './ui/new-game.js';
@@ -235,6 +237,7 @@ function showNews(items) {
         captured: r.captured,
         color: map.factions[r.attackerFaction].color,
     }));
+    playDispatch();
     dispatch.show(granted, reports, map, (focusId) => {
         view.highlight(events);
         if (focusId !== null) view.focus(focusId);
@@ -287,6 +290,7 @@ setInterval(() => {
 }, 60 * 1000);
 
 setupPanelToggles(document.getElementById('sidebar'));
+setupButtonSounds(document);
 
 // Test session indicator, with links to reset or leave it
 if (session) {
@@ -385,43 +389,47 @@ const newGame = createNewGameDialog(document.getElementById('new-game-dialog'), 
     startCampaign(seed, setup);
 });
 
-const settings = createSettingsDialog(document.getElementById('settings-dialog'), {
-    async onReset() {
-        const yes = await askConfirm({
-            title: 'Reset account',
-            message: 'Your tasks, points and campaign will be wiped for good, and you will set up a new game.',
-            confirm: 'Reset',
-            danger: true,
-        });
-        if (!yes) return;
-        try {
-            if (!session) await resetSave();
-        } catch (err) {
-            notify(err.message, 'error', 'Could not reset');
-            return;
-        }
-        stopSaving();
-        // Start again from nothing: the new game menu opens
-        const url = new URL(location.href);
-        url.searchParams.delete('seed');
-        location.replace(url);
+const settings = createSettingsDialog(
+    document.getElementById('settings-dialog'),
+    {
+        async onReset() {
+            const yes = await askConfirm({
+                title: 'Reset account',
+                message: 'Your tasks, points and campaign will be wiped for good, and you will set up a new game.',
+                confirm: 'Reset',
+                danger: true,
+            });
+            if (!yes) return;
+            try {
+                if (!session) await resetSave();
+            } catch (err) {
+                notify(err.message, 'error', 'Could not reset');
+                return;
+            }
+            stopSaving();
+            // Start again from nothing: the new game menu opens
+            const url = new URL(location.href);
+            url.searchParams.delete('seed');
+            location.replace(url);
+        },
+        async onDelete(password) {
+            if (!password) throw new Error('Type your password.');
+            await deleteAccount(password);
+            stopSaving();
+            location.replace('/login/');
+        },
+        onVision() {
+            if (!baseMap) return;
+            // (the displayed map shares the factions: recoloured with them)
+            applyVision(baseMap, prefs.get().vision);
+            // (while the map is drawn, the drawing takes the new colours)
+            if (!map || document.getElementById('map').classList.contains('drawing')) return;
+            view.recolor(map);
+            game.refresh();
+        },
     },
-    async onDelete(password) {
-        if (!password) throw new Error('Type your password.');
-        await deleteAccount(password);
-        stopSaving();
-        location.replace('/login/');
-    },
-    onVision() {
-        if (!baseMap) return;
-        // (the displayed map shares the factions: recoloured with them)
-        applyVision(baseMap, prefs.get().vision);
-        // (while the map is drawn, the drawing takes the new colours)
-        if (!map || document.getElementById('map').classList.contains('drawing')) return;
-        view.recolor(map);
-        game.refresh();
-    },
-});
+    createMusicPlayer(),
+);
 document.querySelector('[data-settings-open]').addEventListener('click', () => settings.open());
 
 // The saved campaign; none (a new account, or after a reset): the new game

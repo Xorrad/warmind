@@ -787,6 +787,25 @@
     font-weight: 600;
 }
 
+/* A checkbox with its label (and a hint under it) */
+.check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.check input {
+    margin-top: 3px;
+    accent-color: var(--stamp-red);
+}
+
+.check .hint {
+    display: block;
+    font-weight: normal;
+}
+
 .shortcuts {
     display: flex;
     flex-wrap: wrap;

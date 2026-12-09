@@ -23,6 +23,7 @@ import { unitsIn, movesLeft, battalionCount, echelonOf } from '/engine/units.js'
 import { battleForces, winChance } from '/engine/combat.js';
 import { renderActionBar } from './ui/actions.js';
 import { h } from './ui/dom.js';
+import { playSelect, playMove, playStack, playResupply, playRefused, playBattle, playKey } from './ui/sound.js';
 
 /** Same number for the same text (FNV-1a). */
 function hashText(text) {
@@ -181,6 +182,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         const map = getMap();
         const v = validateAction(campaign(), map, actor(), action);
         if (!v.ok) {
+            playRefused();
             say(v.reason, 'error');
             return false;
         }
@@ -202,7 +204,10 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             spent += cost;
             done++;
         }
-        if (done) say(`${message(done)} (−${spent} AP)`, 'success');
+        if (done) {
+            ({ move: playMove, strengthen: playResupply, stack: playStack, split: playStack })[actions[0].type]?.();
+            say(`${message(done)} (−${spent} AP)`, 'success');
+        }
         return done;
     }
 
@@ -227,6 +232,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                 battle.close();
             } else {
                 const r = campaign().log.at(-1);
+                playBattle(r.captured ? 'captured' : r.winner === 'attacker' ? 'held' : 'repelled');
                 if (r.captured) say(`${target.name} captured (−${cost} AP)`, 'success');
                 else
                     say(
@@ -259,6 +265,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         switch (type) {
             case 'move':
             case 'attack':
+                playKey();
                 mode = mode === type ? 'orders' : type;
                 break;
             case 'strengthen': {
@@ -334,9 +341,11 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         // Shift + click: add one of your units to the selection
         if (shiftKey) {
             if (!isOwn(unit)) {
+                playRefused();
                 say('Only your own units can be selected together.', 'error');
                 return;
             }
+            playSelect();
             clearOutline();
             selection = [...(own.length === selection.length ? selection : []).filter((s) => s !== id), id];
             province ??= unit.province;
@@ -362,6 +371,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             return;
         }
 
+        playSelect();
         clearOutline();
         selection = [id];
         province = unit.province;
