@@ -13,28 +13,29 @@
 const KINDS = [
     // Large sheets lying on the table: the top bar, the side panel, the map
     {
-        selector: '.topbar, .sidebar, .map',
+        selector: '.topbar, .sidebar, .map, .mobile-tabs',
         amplitude: 4,
         step: 14,
         corner: 12,
     },
     {
-        selector: '.panel, .task, .province-info, .points-popover, .notice, .modal, .battle-side, .auth-card, .points, .session-badge',
+        selector:
+            '.panel, .task, .province-info, .medal-card, .points-popover, .notice, .modal, .battle-side, .auth-card, .points, .session-badge, .debug-bar, .project',
         amplitude: 3,
         step: 9,
         corner: 7,
     },
     {
         selector:
-            '.action, .map-zoom button, .map-terrain-toggle, .modal-actions button, .shortcuts button, .dev-controls button, .menu-btn, .session-skip, .auth-form button.primary, .auth-tabs button, .view-toggle, .count, .gain-badge, .streak-badge, .save-status',
+            '.action, .map-zoom button, .map-terrain-toggle, .modal-actions button, .shortcuts button, .dev-controls button, .menu-btn, .session-skip, .auth-form button.primary, .auth-tabs button, .mobile-tabs button, .count, .gain-badge, .streak-badge, .save-status',
         amplitude: 1.6,
         step: 6,
         corner: 3,
     },
 ];
 const SELECTOR = KINDS.map((k) => k.selector).join(', ');
-/** Parts of a folder's head: its outline rises into a tab around each (title, buttons). */
-const TABS = ':scope > .panel-head > h2, :scope > .panel-head > .panel-actions';
+/** Parts of a folder's head: its outline rises into a tab around each (title, buttons, tabs). */
+const TABS = ':scope > .panel-head > h2, :scope > .panel-head > .panel-actions, :scope > .panel-head > .folder-tabs > *';
 
 /** Small seeded generator (mulberry32), so a given element tears the same way every time. */
 function random(seed) {
@@ -57,8 +58,9 @@ function hash(text) {
 /**
  * An irregular outline for a w×h box: points every `step` px along each
  * edge, pushed inwards by up to `amplitude` px, with worn (cut) corners.
- * With `tabs` ([{ x0, x1 }], left to right), the top edge starts `tabHeight`
- * px down and rises into a folder tab between each x0 and x1.
+ * With `tabs` ([{ x0, x1, y0 }], left to right), the top edge starts `tabHeight`
+ * px down and rises into a folder tab between each x0 and x1, up to y0 (0:
+ * the top; lower for a tab behind).
  * @returns {string} A clip-path polygon().
  */
 export function tornOutline(w, h, { amplitude, step, corner }, seed, tabs = [], tabHeight = 0) {
@@ -83,10 +85,11 @@ export function tornOutline(w, h, { amplitude, step, corner }, seed, tabs = [], 
         const x0 = Math.max(x, tab.x0);
         const x1 = Math.min(w - 2, tab.x1);
         const slant = Math.min(7, (x1 - x0) / 4);
+        const y0 = Math.min(tab.y0 ?? 0, top - 6);
         if (x0 > x) walk(x, top, x0, top, 0, 1, first);
-        walk(x0, top, x0 + slant, 0, 0, 1, first && x0 <= x);
-        walk(x0 + slant, 0, x1 - slant, 0, 0, 1, false);
-        walk(x1 - slant, 0, x1, top, 0, 1, false);
+        walk(x0, top, x0 + slant, y0, 0, 1, first && x0 <= x);
+        walk(x0 + slant, y0, x1 - slant, y0, 0, 1, false);
+        walk(x1 - slant, y0, x1, top, 0, 1, false);
         x = x1;
         first = false;
     }
@@ -108,10 +111,11 @@ function tear(el) {
     // The paper (::before) is placed against the element: anchor it, unless
     // the element is already positioned (absolute cards, fixed dialogs)
     if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
-    const parts = [...el.querySelectorAll(TABS)];
-    const tabs = parts.map((p) => ({ x0: p.offsetLeft, x1: p.offsetLeft + p.offsetWidth }));
+    // (hidden tabs, as on a phone, are left out)
+    const parts = [...el.querySelectorAll(TABS)].filter((p) => p.offsetWidth);
+    const tabs = parts.map((p) => ({ x0: p.offsetLeft, x1: p.offsetLeft + p.offsetWidth, y0: p.offsetTop }));
     const tabHeight = Math.max(0, ...parts.map((p) => p.offsetTop + p.offsetHeight));
-    const size = `${w}x${h}|${tabs.map((t) => `${t.x0},${t.x1}`).join(';')}|${tabHeight}`;
+    const size = `${w}x${h}|${tabs.map((t) => `${t.x0},${t.x1},${t.y0}`).join(';')}|${tabHeight}`;
     if (el.dataset.tornSize === size) return;
     el.dataset.tornSize = size;
     el.classList.add('sheet');
@@ -127,7 +131,7 @@ function tear(el) {
  */
 export function setupPaper(root = document) {
     const resize = new ResizeObserver((entries) => {
-        for (const e of entries) tear(e.target.matches('.panel-head > *') ? e.target.closest('.panel') : e.target);
+        for (const e of entries) tear(e.target.closest('.panel-head') ? e.target.closest('.panel') : e.target);
     });
     const watch = (el) => {
         if (el.dataset.paper) return;

@@ -12,6 +12,7 @@
  */
 
 import { h } from './dom.js';
+import { t } from '../i18n.js';
 
 /** Furthest zoom in (×, from the base view). */
 export const MAX_ZOOM = 5;
@@ -139,12 +140,12 @@ export function createMapFrame(container, svg, contentId) {
     const compass = compassRose();
     const ruler = h('div', { class: 'map-ruler', 'aria-hidden': 'true' });
     const button = (cls, label, content) => h('button', { type: 'button', class: cls, title: label, 'aria-label': label }, content);
-    const zoomIn = button('map-zoom-in', 'Zoom in', '+');
-    const zoomOut = button('map-zoom-out', 'Zoom out', '−');
-    const zoomFit = button('map-zoom-fit', 'Zoom out fully', '⤢');
-    const lensToggle = button('map-lens-toggle', 'Magnifying glass', magnifierIcon());
+    const zoomIn = button('map-zoom-in', t('Zoom in'), '+');
+    const zoomOut = button('map-zoom-out', t('Zoom out'), '−');
+    const zoomFit = button('map-zoom-fit', t('Zoom out fully'), '⤢');
+    const lensToggle = button('map-lens-toggle', t('Magnifying glass'), magnifierIcon());
     lensToggle.setAttribute('aria-pressed', 'false');
-    const zoomBar = h('div', { class: 'map-zoom', role: 'group', 'aria-label': 'Zoom' }, lensToggle, zoomIn, zoomOut, zoomFit);
+    const zoomBar = h('div', { class: 'map-zoom', role: 'group', 'aria-label': t('Zoom') }, lensToggle, zoomIn, zoomOut, zoomFit);
     const furniture = h('div', { class: 'map-furniture' }, compass, ruler);
 
     // The glass: a round window on a second view of the same map (<use>)

@@ -23,12 +23,15 @@ import { TASKS } from './config.js';
  * @property {string} createdAt ISO date-time.
  * @property {string|null} completedAt One-off tasks: when it was completed.
  * @property {string[]} doneOn Recurring tasks: local days (YYYY-MM-DD) it was done.
+ * @property {string|null} [projectId] The project it belongs to (projects.js);
+ *   one-off tasks only.
  *
  * @typedef {object} TaskFields
  * @property {string} title
  * @property {number} severity
  * @property {boolean} recurring
  * @property {string|null} [dueAt]
+ * @property {string|null} [projectId] Checked by the caller (projects.js, moveError).
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -93,6 +96,7 @@ export function createTask(fields, { id, now }) {
         createdAt: now.toISOString(),
         completedAt: null,
         doneOn: [],
+        projectId: fields.recurring ? null : (fields.projectId ?? null),
     };
 }
 
@@ -115,6 +119,8 @@ export function updateTask(task, fields) {
         // Switching kind resets the other kind's progress
         completedAt: recurring ? null : task.completedAt,
         doneOn: recurring ? task.doneOn : [],
+        // (a daily task leaves its project)
+        projectId: recurring ? null : fields.projectId !== undefined ? fields.projectId : (task.projectId ?? null),
     };
 }
 
@@ -169,20 +175,23 @@ export function daysLeft(task, now) {
 
 /**
  * Current streak of a recurring task: consecutive days done, ending today
- * (or yesterday, since today is not over yet).
+ * (or yesterday, since today is not over yet). Ceasefire days not done are
+ * skipped: they neither break the streak nor add to it.
  * @param {Task} task
  * @param {Date} now
+ * @param {Set<string>} [paused] Ceasefire days (ceasefire.js ceasefireDays).
  * @returns {number}
  */
-export function streakOf(task, now) {
+export function streakOf(task, now, paused = new Set()) {
     if (!task.recurring) return 0;
     const done = new Set(task.doneOn);
+    const oldest = shiftDay(dayKey(now), -TASKS.historyDays);
     let day = dayKey(now);
     if (!done.has(day)) day = shiftDay(day, -1);
     let streak = 0;
-    while (done.has(day)) {
-        streak++;
-        day = shiftDay(day, -1);
+    for (; day >= oldest; day = shiftDay(day, -1)) {
+        if (done.has(day)) streak++;
+        else if (!paused.has(day)) break;
     }
     return streak;
 }
@@ -205,7 +214,8 @@ export function toggleDone(task, now) {
 }
 
 /**
- * Split tasks into the three side panels, each sorted for display:
+ * Split tasks into the three side panels, each sorted for display (tasks
+ * of a project are shown with their project instead, see projects.js):
  *  - todo: unfinished one-off tasks, by due date (overdue ones come first),
  *    then those completed today (they move on the next day);
  *  - streaks: every recurring task, those still to do today first;
@@ -219,11 +229,12 @@ export function partitionTasks(tasks, now) {
     // One-off tasks checked today stay in the todo list (below the open
     // ones) until the next day, so a misclick is easy to undo
     const doneFirst = (a, b) => Number(isDoneToday(a, now)) - Number(isDoneToday(b, now));
-    const todo = tasks
+    const loose = tasks.filter((t) => !t.projectId);
+    const todo = loose
         .filter((t) => !t.recurring && (t.completedAt === null || isDoneToday(t, now)))
         .sort((a, b) => doneFirst(a, b) || Date.parse(a.dueAt) - Date.parse(b.dueAt) || byTitle(a, b));
-    const streaks = tasks.filter((t) => t.recurring).sort((a, b) => doneFirst(a, b) || byTitle(a, b));
-    const completed = tasks
+    const streaks = loose.filter((t) => t.recurring).sort((a, b) => doneFirst(a, b) || byTitle(a, b));
+    const completed = loose
         .filter((t) => !t.recurring && isCompleted(t, now) && !isDoneToday(t, now))
         .sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt) || byTitle(a, b));
     return { todo, streaks, completed };

@@ -149,6 +149,30 @@ describe('what a save may claim', () => {
         expect((await save(game({ ledger: { balance: 12, settledThrough: '2026-11-17' } }))).ledger.balance).toBe(12);
     });
 
+    it('adds what a newly completed project pays, once, up to 5 per severity point of its tasks', async () => {
+        await save(game());
+        // The project's task: severity 3, so the medal may bring up to 15
+        const tasks = [{ ...game().tasks[0], projectId: 'p', completedAt: '2026-11-14T10:00:00.000Z' }];
+        const medal = (points) => ({ id: 'medal-p', projectId: 'p', title: 'Thesis', tasks: 1, points, awardedOn: '2026-11-15' });
+        const claim = (balance, points) =>
+            save(game({ tasks, medals: [medal(points)], ledger: { balance, settledThrough: '2026-11-14' } }));
+        expect((await claim(15, 15)).ledger.balance).toBe(15);
+        // Already counted: nothing more
+        expect((await claim(30, 15)).ledger.balance).toBe(15);
+    });
+
+    it('never adds more than the project’s tasks allow, nor more than the medal claims', async () => {
+        await save(game());
+        const tasks = [{ ...game().tasks[0], projectId: 'p', completedAt: '2026-11-14T10:00:00.000Z' }];
+        const medal = (id, points) => ({ id, projectId: 'p', title: 'Thesis', tasks: 1, points, awardedOn: '2026-11-15' });
+        const saved = await save(game({ tasks, medals: [medal('m1', 500)], ledger: { balance: 500, settledThrough: '2026-11-14' } }));
+        expect(saved.ledger.balance).toBe(15);
+        const other = await save(
+            game({ tasks, medals: [medal('m1', 500), medal('m2', 4)], ledger: { balance: 100, settledThrough: '2026-11-14' } }),
+        );
+        expect(other.ledger.balance).toBe(19);
+    });
+
     it('never moves the settled day back, nor past the player’s today', async () => {
         await save(game());
         expect((await save(game({ ledger: { balance: 0, settledThrough: '2026-01-01' } }))).ledger.settledThrough).toBe('2026-11-14');
@@ -180,6 +204,42 @@ describe('what a save may claim', () => {
         // A few minutes of clock difference are fine
         const soon = '2026-11-15T12:01:00.000Z';
         expect((await save(game({ tasks: [{ ...game().tasks[0], completedAt: soon }] }))).tasks[0].completedAt).toBe(soon);
+    });
+
+    it('brings project dates back from the future, and drops medals won in the future', async () => {
+        const future = '2027-01-01T00:00:00.000Z';
+        const project = { id: 'p', title: 'Thesis', createdAt: future, completedAt: future };
+        const medal = (awardedOn) => ({ id: `m-${awardedOn}`, projectId: 'p', title: 'Thesis', tier: 'gold', tasks: 6, awardedOn });
+        const kept = await save(game({ projects: [project], medals: [medal('2026-11-15'), medal('2026-11-16')] }));
+        expect(kept.projects[0]).toMatchObject({ createdAt: '2026-11-15T12:00:00.000Z', completedAt: '2026-11-15T12:00:00.000Z' });
+        expect(kept.medals.map((m) => m.awardedOn)).toEqual(['2026-11-15']);
+        // Lists or nothing
+        const { version } = (await c.get('/api/save')).body;
+        expect((await c.post('/api/save', { data: game({ projects: {} }), version })).status).toBe(400);
+    });
+
+    it('keeps the ceasefires of settled days as they were, but lets them end early', async () => {
+        const cf = (from, to, shifted = []) => ({ from, to, shifted });
+        // Today is the 15th, settled through the 14th: one from today is the player's
+        const first = await save(game({ ceasefires: [cf('2026-11-15', '2026-11-20', ['t1'])] }));
+        expect(first.ceasefires).toEqual([cf('2026-11-15', '2026-11-20', ['t1'])]);
+        // One over past days is refused; so is one too long
+        const past = await save(game({ ceasefires: [cf('2026-11-15', '2026-11-20', ['t1']), cf('2026-11-01', '2026-11-03')] }));
+        expect(past.ceasefires).toEqual([cf('2026-11-15', '2026-11-20', ['t1'])]);
+        expect((await save(game({ ceasefires: [cf('2026-11-15', '2026-12-31')] }))).ceasefires).toEqual([]);
+
+        // Days later, with its first days settled: it can only end early, not before them nor later
+        await save(game({ ceasefires: [cf('2026-11-15', '2026-11-20', ['t1'])] }));
+        srv.now = new Date('2026-11-18T09:00:00Z');
+        const settled = { ledger: { balance: 0, settledThrough: '2026-11-17' } };
+        await save(game({ ...settled, ceasefires: [cf('2026-11-15', '2026-11-20', ['t1'])] }));
+        const removed = await save(game({ ...settled, ceasefires: [] }));
+        expect(removed.ceasefires).toEqual([cf('2026-11-15', '2026-11-17', ['t1'])]);
+        const longer = await save(game({ ...settled, ceasefires: [cf('2026-11-15', '2026-11-25', ['t1'])] }));
+        expect(longer.ceasefires).toEqual([cf('2026-11-15', '2026-11-17', ['t1'])]);
+        // Lists or nothing
+        const { version } = (await c.get('/api/save')).body;
+        expect((await c.post('/api/save', { data: game({ ceasefires: {} }), version })).status).toBe(400);
     });
 
     it('accepts the days the browser settles with the engine', async () => {

@@ -46,7 +46,8 @@ export function elapsedShare(task, now) {
 /**
  * Points a faction would receive for the day of `now`, given its tasks as
  * they stood at `now` (tasks created later, or completed later, are seen as
- * absent or unfinished).
+ * absent or unfinished). A project's tasks are left out: the project pays
+ * when completed.
  * @param {import('./tasks.js').Task[]} tasks
  * @param {{ provincesOwned: number, now: Date }} context
  * @returns {PointsBreakdown}
@@ -58,7 +59,8 @@ export function computeDailyPoints(tasks, { provincesOwned, now }) {
     let completed = 0;
 
     for (const task of tasks) {
-        if (!existsAt(task, now)) continue;
+        // A project's tasks pay with the project (see settleProjects)
+        if (!existsAt(task, now) || task.projectId) continue;
         if (isDoneToday(task, now)) {
             completed++;
             continue;

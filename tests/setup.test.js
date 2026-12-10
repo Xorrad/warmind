@@ -188,8 +188,9 @@ describe('newCampaign', () => {
 
     it('does not cut a starting bank above the savings cap', () => {
         const c = newCampaign(map, { ...setup, difficulty: 'hard' }, '2026-12-05');
-        // Nothing to spend on: no units
-        const idle = { ...c, units: [] };
+        // Nothing to spend on: no units, and an army in training too big to recruit more
+        const training = map.factions.flatMap((f) => Array.from({ length: 500 }, () => ({ faction: f.id, province: f.capital, days: 9 })));
+        const idle = { ...c, units: [], training };
         const after = playDay(idle, map, '2026-12-05').campaign;
         for (const id of [1, 2, 3]) expect(after.ai[id]).toBeGreaterThanOrEqual(SETUP.startingPoints * 3);
     });

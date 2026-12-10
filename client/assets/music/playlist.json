@@ -1,0 +1,32 @@
+[
+    {
+        "file": "satie.mp3",
+        "title": "Gymnopédie No. 1 (Satie)",
+        "credit": "Robin Alciatore, piano, via Musopen; public domain"
+    },
+    {
+        "file": "chopin.mp3",
+        "title": "Nocturne in E-flat major, Op. 9 No. 2 (Chopin)",
+        "credit": "Peter Johnston, piano, via Musopen; CC0"
+    },
+    {
+        "file": "debussy.mp3",
+        "title": "Clair de lune (Debussy)",
+        "credit": "Laurens Goedhart, piano; CC BY 3.0"
+    },
+    {
+        "file": "sousa.mp3",
+        "title": "The Washington Post (Sousa)",
+        "credit": "United States Marine Band; public domain"
+    },
+    {
+        "file": "sacred-war.mp3",
+        "title": "The Sacred War (Alexandrov, Lebedev-Kumach)",
+        "credit": "1941 recording; public domain"
+    },
+    {
+        "file": "slavianka.mp3",
+        "title": "Farewell of Slavianka (Agapkin)",
+        "credit": "United States Coast Guard Band; public domain"
+    }
+]

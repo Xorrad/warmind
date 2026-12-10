@@ -71,11 +71,6 @@
     filter: brightness(1.08);
 }
 
-.province.selected {
-    stroke: var(--paper-light);
-    stroke-width: 4;
-}
-
 /* Capital names: plain black ink, no halo */
 .province-label {
     font-size: 15px;
@@ -320,9 +315,33 @@
     color: var(--text-muted);
 }
 
-/* ---------- Test session badge (top bar) ---------- */
+/* ---------- Test session bar ----------
+   A slim sheet above the map (not above the task panels): the seed
+   controls and the session badge, so the top bar is the same as in a
+   normal game. */
+
+.debug-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 14px;
+    margin: 6px 10px 0 4px;
+    padding: 5px 14px;
+    background: transparent;
+    font-size: 0.8rem;
+}
+
+.debug-bar[hidden] {
+    display: none;
+}
+
+.debug-bar .dev-controls {
+    flex-wrap: nowrap;
+}
 
 .session-badge {
+    white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -387,6 +406,61 @@
     background: var(--bg);
 }
 
+/* The ceasefire: a white flag on white paper, waved while one is on */
+.menu-btn.ceasefire-btn {
+    --sheet: #fbf9f2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.menu-btn.ceasefire-btn:hover {
+    --sheet: #ffffff;
+}
+
+/* Where the bar runs short: the flag alone (named by its aria-label and title) */
+@media (max-width: 1500px) {
+    .ceasefire-btn [data-i18n] {
+        display: none;
+    }
+
+    .ceasefire-btn .flag {
+        font-size: 1.35em;
+    }
+}
+
+.ceasefire-btn .flag {
+    font-size: 1.1em;
+    line-height: 1;
+}
+
+.menu-btn.ceasefire-btn.on {
+    --sheet: #ffffff;
+    filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9));
+}
+
+.ceasefire-btn.on .flag {
+    display: inline-block;
+    animation: flag-wave 2.4s ease-in-out infinite;
+    transform-origin: 20% 90%;
+}
+
+@keyframes flag-wave {
+    0%,
+    100% {
+        transform: rotate(-6deg);
+    }
+    50% {
+        transform: rotate(6deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ceasefire-btn.on .flag {
+        animation: none;
+    }
+}
+
 .session-date {
     font-variant-numeric: tabular-nums;
 }
@@ -418,55 +492,8 @@
     overflow: hidden;
 }
 
-.panel-todo {
-    background: var(--panel-todo);
-}
-
-/* Share of the sidebar height; a collapsed panel shrinks to its header */
-.panel-todo {
-    flex: 2 1 0;
-}
-
-.panel-streaks,
-.panel-completed {
-    flex: 1 1 0;
-}
-
-.panel.collapsed {
-    flex: 0 0 auto;
-}
-
-.panel.collapsed .task-list {
-    display: none;
-}
-
-/* Maximized (double-click on a header): it fills the sidebar, the others
-   shrink to their headers */
-.sidebar.has-maximized .panel {
-    flex: 0 0 auto;
-}
-
-.sidebar.has-maximized .panel:not(.maximized) .task-list {
-    display: none;
-}
-
-.sidebar.has-maximized .panel.maximized {
-    flex: 1 1 0;
-}
-
-.panel.maximized .task-list {
-    display: block;
-}
-
 .task-sentinel {
     height: 1px;
-}
-
-@media (max-width: 720px) {
-    .panel,
-    .panel.collapsed {
-        flex: 0 0 auto;
-    }
 }
 
 .panel-actions {
@@ -521,15 +548,6 @@
 .icon-btn[aria-pressed='true'] {
     border-color: var(--border);
     background: var(--surface);
-}
-
-/* Chevron: down when open, right when collapsed or shrunk */
-.panel-collapse svg {
-    transition: transform 0.15s;
-}
-
-.panel-collapse[aria-expanded='false'] svg {
-    transform: rotate(-90deg);
 }
 
 .panel-head {
@@ -787,6 +805,25 @@
     font-weight: 600;
 }
 
+/* A checkbox with its label (and a hint under it) */
+.check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.check input {
+    margin-top: 3px;
+    accent-color: var(--stamp-red);
+}
+
+.check .hint {
+    display: block;
+    font-weight: normal;
+}
+
 .shortcuts {
     display: flex;
     flex-wrap: wrap;
@@ -919,6 +956,55 @@
     stroke-width: 3.5;
 }
 
+/* Battalions in training (map.js trainingCounter): faded, dashed, "+1";
+   hovered or clicked, it stands for its town */
+.unit-training .unit-box {
+    fill-opacity: 0.6;
+    stroke-dasharray: 3 2;
+}
+
+.unit-training-count {
+    font-family: var(--font-display);
+    font-size: 9px;
+    font-weight: 800;
+    text-anchor: middle;
+    fill: var(--ink);
+}
+
+/* (in the province popup) */
+/* Encircled units (encirclement.js): a red ring closing round the counter,
+   pulsing slowly, and the word in red in the tooltip and the details */
+.unit-pocket {
+    fill: none;
+    stroke: var(--stamp-red);
+    stroke-width: 2;
+    stroke-dasharray: 5 3;
+    animation: pocket-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pocket-pulse {
+    50% {
+        stroke-opacity: 0.35;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .unit-pocket {
+        animation: none;
+    }
+}
+
+.tip-encircled,
+.unit-details .encircled {
+    color: var(--stamp-red);
+    font-weight: 600;
+}
+
+.tip-training .tip-unit-name {
+    font-style: italic;
+    opacity: 0.8;
+}
+
 /* Merge candidates pulse until one is picked */
 .unit.candidate .unit-box {
     stroke: var(--stamp-red);
@@ -938,28 +1024,131 @@
     }
 }
 
-/* Provinces the selected unit can move to */
-.province.move-target {
+/* ---------- Animations on the map (map.js): battles, losses, gains ---------- */
+
+/* The daily recap replaying on the map (app.js replay) */
+.replay-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    z-index: 5;
+    margin: 0;
+    padding: 4px 12px;
+    transform: translateX(-50%);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--paper-light);
+    box-shadow: 0 2px 6px rgba(var(--shadow), 0.3);
+    font-family: var(--font-display);
+    font-size: 0.78rem;
+    letter-spacing: 0.05em;
+    color: var(--ink);
+    pointer-events: none;
+}
+
+.fx {
+    pointer-events: none;
+}
+
+/* Rising labels: losses in red, gains in green, over a pale outline */
+.fx-text {
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 800;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke: var(--paper-light);
+    stroke-width: 3.5px;
+    stroke-linejoin: round;
+}
+
+.fx-text.loss {
+    fill: var(--stamp-red);
+}
+
+.fx-text.gain {
+    fill: #2f6b2a;
+}
+
+/* The clash: a red burst with crossed swords */
+.fx-clash path {
+    fill: var(--stamp-red);
+    stroke: var(--paper-light);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+}
+
+.fx-swords {
+    font-size: 14px;
+    text-anchor: middle;
+    fill: var(--paper-light);
+}
+
+/* The result, stamped on the province */
+.fx-stamp {
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    fill: var(--paper-light);
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+.fx-stamp.captured {
+    stroke: var(--arrow-color);
+}
+
+.fx-stamp.held {
     stroke: var(--ink);
-    stroke-width: 3;
-    stroke-dasharray: 6 4;
-    filter: brightness(1.15);
 }
 
-.province.move-target.unaffordable {
-    stroke: #9a8b72;
-    filter: saturate(0.6);
-}
-
-/* Enemy provinces the selected unit can attack */
+/* Provinces the selected unit can move to, relocate to or attack: a veil
+   in the order's colour (map.js showTargets), a solid outline round it. The
+   provinces themselves keep their outline off. */
+.province.move-target,
+.province.relocate-target,
 .province.attack-target {
-    stroke: var(--stamp-red);
-    stroke-width: 3;
-    stroke-dasharray: 6 4;
+    stroke: none;
 }
 
-.province.attack-target.unaffordable {
-    stroke: #9a8b72;
+/* (outlines faint, the veil's fill shows the target) */
+.target-veil {
+    pointer-events: none;
+    stroke-width: 1.8;
+    stroke-opacity: 0.55;
+    stroke-linejoin: round;
+}
+
+.target-veil.move {
+    fill: rgba(255, 249, 228, 0.38);
+    stroke: var(--ink);
+}
+
+/* (by road: the brown of the roads) */
+.target-veil.relocate {
+    fill: rgba(255, 249, 228, 0.3);
+    stroke: #7a5230;
+}
+
+.target-veil.attack {
+    fill: rgba(176, 32, 24, 0.26);
+    stroke: var(--stamp-red);
+    stroke-width: 2;
+}
+
+.target-veil.unaffordable {
+    fill: rgba(120, 110, 95, 0.22);
+    stroke: #8f8068;
+}
+
+.probe {
+    pointer-events: none;
 }
 
 .target-label {
@@ -1019,6 +1208,41 @@
 .unit-stats {
     color: var(--text-muted);
     font-size: 0.85rem;
+}
+
+/* Battalions in training: listed, not selectable yet */
+.unit-row-training {
+    cursor: default;
+}
+
+.unit-row-training .unit-name {
+    font-weight: 400;
+    font-style: italic;
+    color: var(--text-muted);
+}
+
+.unit-row-training:hover {
+    border-color: transparent;
+    background: none;
+}
+
+/* Raising a battalion, in the player's capital and towns (game.js): under
+   the separator, the units below it */
+.recruiting {
+    margin: 10px 0 0;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--rule-soft);
+}
+
+.recruiting .recruit-btn {
+    width: 100%;
+    padding: 6px 12px 5px;
+}
+
+.recruiting + .unit-list {
+    margin-top: 6px;
+    padding-top: 0;
+    border-top: 0;
 }
 
 .unit-details {
@@ -1421,25 +1645,44 @@
 
 /* ---------- Day replay (after the dispatch) ---------- */
 
+/* Attack arrows (map.js woodArrow): painted wooden pieces, the attacker's
+   colour under the grain and a bevel, dark-edged, casting a shadow */
 .attack-arrow {
-    color: var(--arrow-color);
     pointer-events: none;
     animation: arrow-in 0.4s ease-out;
+    filter: drop-shadow(0 0 1px rgba(30, 18, 8, 0.6)) drop-shadow(1.5px 2.5px 2px rgba(30, 18, 8, 0.6));
 }
 
-/* Attacker's colour with a dark outline, readable over any territory */
-.attack-arrow {
-    filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1px var(--ink)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+/* (no outline: a shadow sets the piece off the map) */
+.arrow-paint {
+    stroke: none;
 }
 
-.attack-arrow line {
-    stroke: currentColor;
-    stroke-width: 4;
-    stroke-linecap: round;
+.grain-line {
+    fill: none;
+    stroke: rgba(55, 30, 10, 0.5);
+    stroke-width: 0.8;
 }
 
-.attack-arrow polygon {
-    fill: currentColor;
+.grain-line.faint {
+    stroke: rgba(55, 30, 10, 0.3);
+}
+
+/* The arrow of an attack being considered (hovering a red province) */
+/* (a pale edge: a plan, not a fight yet; it breathes) */
+.attack-arrow.preview {
+    animation: arrow-probe 0.9s ease-in-out infinite alternate;
+}
+
+.attack-arrow.preview .arrow-paint {
+    stroke: var(--paper-light);
+    stroke-width: 1.8;
+}
+
+@keyframes arrow-probe {
+    to {
+        opacity: 0.72;
+    }
 }
 
 @keyframes arrow-in {
@@ -1552,7 +1795,6 @@ h3,
 .shortcuts button,
 .modal-actions button,
 .session-skip,
-.view-toggle,
 .action {
     --sheet: var(--paper-light);
     border: 0;
@@ -1586,7 +1828,6 @@ h3,
 /* Stamped (red) buttons */
 .modal-actions .primary,
 .auth-form button.primary,
-.view-toggle,
 .action.active,
 .action.active:hover:not(:disabled) {
     --sheet: var(--stamp-red);
@@ -1654,6 +1895,7 @@ input[type='radio'] {
 
 .points-popover,
 .province-info,
+.medal-card,
 .action-bar {
     --sheet: var(--paper-light);
     border: 0;
@@ -1670,6 +1912,10 @@ input[type='radio'] {
     text-transform: uppercase;
     transform: rotate(-1.5deg);
     opacity: 0.9;
+}
+
+.session-badge[hidden] {
+    display: none;
 }
 
 .session-skip {
@@ -1698,18 +1944,6 @@ input[type='radio'] {
     overflow: visible;
     /* Room for the shadow of the slips */
     padding-bottom: 4px;
-}
-
-.panel-todo {
-    --sheet: #e0c897;
-}
-
-.panel-streaks {
-    --sheet: #d9bf8c;
-}
-
-.panel-completed {
-    --sheet: #d3b986;
 }
 
 .task-list {
@@ -2019,7 +2253,7 @@ input[type='radio'] {
 
 /* While the map is being drawn (its lands, rivers and roads take a moment) */
 .map.drawing .map-print::before {
-    content: 'Drawing the map…';
+    content: var(--drawing-label, 'Drawing the map…');
     position: absolute;
     inset: 0;
     display: grid;
@@ -2051,9 +2285,28 @@ input[type='radio'] {
     stroke-width: 1.2;
 }
 
+/* The selected province: a light ink outline, its colour blinking (lighter,
+   then back), so it shows whatever its owner */
 .province.selected {
-    stroke: var(--stamp-red);
-    stroke-width: 3.5;
+    /* (over the dotted borders inside a faction, but faint: the blink shows it) */
+    stroke: var(--ink);
+    stroke-opacity: 0.45;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+    animation: selected-blink 1.1s ease-in-out infinite;
+}
+
+@keyframes selected-blink {
+    50% {
+        filter: brightness(1.35) saturate(1.25);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .province.selected {
+        animation: none;
+        filter: brightness(1.35);
+    }
 }
 
 /* A faction's capital: a hollow black star */
@@ -2309,13 +2562,6 @@ input[type='radio'] {
     font-size: 0.75rem;
 }
 
-/* A collapsed folder (or one shrunk by a maximized one) keeps a strip of
-   its body under the tabs, so it still reads as a folder */
-.panel.collapsed,
-.sidebar.has-maximized .panel:not(.maximized) {
-    padding-bottom: 16px;
-}
-
 /* ---------- Notices: slips pinned to the top left of the map ---------- */
 
 .notices {
@@ -2409,33 +2655,96 @@ input[type='radio'] {
     }
 }
 
-/* ---------- Top bar: today's date and the campaign turn ---------- */
+/* ---------- Top bar: today's date and the campaign turn ----------
+   A set with the radio: the same wooden case (see .radio), a lit screen
+   showing the turn above the date. */
 
 .campaign-date {
-    display: grid;
-    line-height: 1.15;
+    justify-content: center;
+}
+
+.date-screen {
+    width: auto;
+    min-width: 150px;
+    padding: 2px 10px;
     text-align: center;
 }
 
-.campaign-date small {
-    font-family: var(--font-display);
-    font-size: 0.66rem;
-    letter-spacing: 0.14em;
+.date-turn {
+    font-size: 9px;
+    letter-spacing: 0.12em;
     text-transform: uppercase;
-    color: var(--ink-muted);
 }
 
-.campaign-date strong {
-    color: var(--stamp-red);
+.date-turn strong {
+    font-size: 10px;
 }
 
-.campaign-date time {
-    font-family: var(--font-display);
+.date-screen time {
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+/* The screen is a button: it opens the ceasefire */
+button.date-screen {
+    border: 0;
+    cursor: pointer;
+}
+
+button.date-screen:hover {
+    filter: brightness(1.06);
+}
+
+button.date-screen:focus-visible {
+    outline: 2px solid var(--focus, #f3e9d0);
+    outline-offset: 3px;
+}
+
+/* During a ceasefire: a white flag, and a paler, quiet backlight */
+.campaign-date.ceasefire .date-screen {
+    background:
+        repeating-linear-gradient(90deg, rgba(40, 60, 20, 0.07) 0 1px, transparent 1px 2px),
+        repeating-linear-gradient(0deg, rgba(40, 60, 20, 0.07) 0 1px, transparent 1px 2px), linear-gradient(#c7cdb2, #aab394);
+}
+
+.campaign-date.ceasefire [data-ceasefire-line]::before {
+    content: '⚐ ';
+}
+
+/* ---------- The ceasefire popup (ceasefire.js) ---------- */
+
+.ceasefire-intro {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.ceasefire-dates {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.ceasefire-status {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+}
+
+.ceasefire-status p {
+    margin: 0;
     font-weight: 700;
-    font-size: 1.05rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    white-space: nowrap;
+}
+
+.ceasefire-day {
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+/* The fold button: on a phone only */
+.topbar-fold {
+    display: none;
 }
 
 /* ---------- Map furniture: compass rose, scale ruler, zoom ---------- */
@@ -2770,7 +3079,9 @@ input[type='radio'] {
 
 /* Provinces have no outline of their own: borders are drawn once each
    (map.js drawBorders). Highlights still outline them. */
-.province:not(.selected):not(.move-target):not(.attack-target):not(.flash-captured):not(.flash-held):not(.focus-pulse) {
+.province:not(.selected):not(.move-target):not(.attack-target):not(.relocate-target):not(.flash-captured):not(.flash-held):not(
+        .focus-pulse
+    ) {
     stroke: none;
 }
 
@@ -3099,7 +3410,7 @@ input[type='radio'] {
     width: min(480px, calc(100vw - 32px));
 }
 
-/* Title with Done beside it, away from the red account buttons at the bottom */
+/* The title, ruled off from the settings */
 .settings-head {
     display: flex;
     align-items: center;
@@ -3114,8 +3425,11 @@ input[type='radio'] {
     border-bottom: 0;
 }
 
-.settings-head .modal-actions {
-    margin-top: 0;
+/* Done, at the bottom: ruled off and well apart from the red account buttons */
+.settings-foot {
+    margin-top: 28px;
+    padding-top: 14px;
+    border-top: 3px double var(--rule);
 }
 
 .settings-section {
@@ -3207,18 +3521,21 @@ input[type='radio'] {
     gap: 14px;
 }
 
-.new-game .segmented {
+.new-game .segmented,
+.settings .segmented {
     flex-direction: column;
     gap: 4px;
 }
 
-.new-game .choices {
+.new-game .choices,
+.settings .choices {
     display: flex;
     flex-wrap: wrap;
     gap: 4px 14px;
 }
 
-.new-game .choices label {
+.new-game .choices label,
+.settings .choices label {
     white-space: nowrap;
     cursor: pointer;
 }
@@ -3361,4 +3678,753 @@ body.setting-up .app {
 
 body.setting-up .modal.new-game::backdrop {
     background: none;
+}
+
+/* ---------- The radio (radio.js) ----------
+   In the top bar, by the date: a flat wooden front, its speaker grille,
+   a backlit screen, three bakelite keys and a volume knob. */
+
+.radio,
+.campaign-date {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 44px;
+    padding: 0 9px;
+    box-sizing: border-box;
+    border-radius: 7px;
+    background:
+        linear-gradient(rgba(255, 220, 170, 0.14), transparent 40%, rgba(0, 0, 0, 0.22)),
+        repeating-linear-gradient(
+            92deg,
+            rgba(40, 20, 8, 0.18) 0 2px,
+            transparent 2px 7px,
+            rgba(255, 215, 160, 0.06) 7px 9px,
+            transparent 9px 15px
+        ),
+        linear-gradient(90deg, #7a4f31, #6a4329 45%, #7d5233);
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 225, 180, 0.22),
+        inset 0 0 0 3px #4a2c18,
+        inset 0 0 0 4px #b9944f,
+        0 2px 4px rgba(30, 18, 8, 0.35);
+    user-select: none;
+}
+
+/* The speaker: cloth behind three wooden bars */
+.radio-grille {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
+    background:
+        linear-gradient(
+            90deg,
+            transparent 6px,
+            #5e3a22 6px 9px,
+            transparent 9px 13.5px,
+            #5e3a22 13.5px 16.5px,
+            transparent 16.5px 21px,
+            #5e3a22 21px 24px,
+            transparent 24px
+        ),
+        repeating-linear-gradient(45deg, #8c7552 0 1.5px, #76603f 1.5px 3px);
+    box-shadow:
+        inset 0 1px 3px rgba(0, 0, 0, 0.6),
+        0 0 0 1px #2b1a0f;
+}
+
+/* The screen: dark segments on a green backlight, a faint grid of pixels */
+.radio-screen,
+.date-screen {
+    flex: none;
+    width: 112px;
+    height: 30px;
+    box-sizing: border-box;
+    display: grid;
+    align-content: center;
+    gap: 1px;
+    padding: 2px 6px;
+    overflow: hidden;
+    border-radius: 2px;
+    background:
+        repeating-linear-gradient(90deg, rgba(40, 60, 20, 0.07) 0 1px, transparent 1px 2px),
+        repeating-linear-gradient(0deg, rgba(40, 60, 20, 0.07) 0 1px, transparent 1px 2px), linear-gradient(#97ad6a, #7f9655);
+    box-shadow:
+        inset 0 2px 4px rgba(0, 0, 0, 0.55),
+        0 0 0 2px #1a0f08,
+        0 0 0 3px #b9944f;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: 0.02em;
+    color: #1d2911;
+    text-shadow: 0.5px 0.5px 0 rgba(29, 41, 17, 0.25);
+    white-space: nowrap;
+}
+
+/* Backlight off while the music is paused (or not started) */
+.radio:not(.on) .radio-screen {
+    filter: brightness(0.82) saturate(0.7);
+}
+
+.radio-line {
+    display: block;
+    overflow: hidden;
+}
+
+.radio-title > span {
+    display: inline-block;
+}
+
+.radio-title.scrolling > span {
+    animation: radio-scroll 9s ease-in-out infinite alternate;
+}
+
+@keyframes radio-scroll {
+    0%,
+    15% {
+        transform: translateX(0);
+    }
+    85%,
+    100% {
+        transform: translateX(var(--over));
+    }
+}
+
+/* The keys: black bakelite, pressed in when clicked */
+.radio-keys {
+    display: flex;
+    gap: 4px;
+}
+
+.radio-key {
+    width: 22px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: linear-gradient(#45332a, #1d130d);
+    box-shadow:
+        0 3px 0 #0b0704,
+        0 4px 3px rgba(0, 0, 0, 0.4),
+        inset 0 1px 0 rgba(255, 235, 200, 0.18);
+    color: #eadcbc;
+    cursor: pointer;
+    transform: translateY(-1px);
+    transition:
+        transform 60ms,
+        box-shadow 60ms;
+}
+
+.radio-key svg {
+    display: block;
+    width: 9px;
+    height: 9px;
+    margin: auto;
+    fill: currentColor;
+}
+
+.radio-key:hover {
+    color: #fff3d6;
+}
+
+.radio-key:active {
+    transform: translateY(1px);
+    box-shadow:
+        0 1px 0 #0b0704,
+        0 1px 2px rgba(0, 0, 0, 0.4),
+        inset 0 1px 0 rgba(255, 235, 200, 0.12);
+}
+
+.radio-key:focus-visible,
+.radio-knob:focus-visible {
+    outline: 2px solid #e9c46a;
+    outline-offset: 2px;
+}
+
+/* The volume knob: ridged bakelite, a cream line for where it points */
+.radio-knob {
+    --turn: 0deg;
+    position: relative;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background:
+        radial-gradient(circle at 50% 50%, transparent 58%, rgba(0, 0, 0, 0.35) 72%),
+        repeating-conic-gradient(#3a2a20 0 7deg, #22170f 7deg 14deg);
+    box-shadow:
+        0 2px 3px rgba(0, 0, 0, 0.5),
+        0 0 0 2px #b9944f,
+        inset 0 1px 1px rgba(255, 235, 200, 0.2);
+    transform: rotate(var(--turn));
+    cursor: ns-resize;
+    touch-action: none;
+}
+
+.radio-knob-cap {
+    position: absolute;
+    inset: 5px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #5b4536, #24170f 70%);
+    box-shadow: inset 0 -1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.radio-knob-cap::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 2px;
+    width: 2px;
+    height: 6px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: #eadcbc;
+}
+
+/* ---------- Projects panel (projects.js) ----------
+   Each project is a manila sheet in the folder, its task slips on it;
+   completed ones carry their medal. The medal case sits on top. */
+
+.project-panel {
+    display: flex;
+    flex-direction: column;
+}
+
+.project-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.project {
+    --sheet: #e6d4a8;
+    margin-top: 8px;
+    padding: 6px 8px 8px 6px;
+}
+
+.project:nth-child(odd) {
+    transform: rotate(-0.2deg);
+}
+
+.project.overdue {
+    --sheet: #e8cfb0;
+}
+
+.project-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.project-fold {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.project-fold svg {
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin: auto;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.15s;
+}
+
+.project.unfolded .project-fold svg {
+    transform: rotate(90deg);
+}
+
+.project-title {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+button.project-title {
+    cursor: pointer;
+}
+
+button.project-title:hover {
+    text-decoration: underline;
+}
+
+.project-count {
+    flex: none;
+    font-size: 0.8rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-muted);
+}
+
+.project-add {
+    flex: none;
+    width: 24px;
+    height: 22px;
+    padding: 0;
+    color: var(--stamp-red);
+    font-size: 1rem;
+    line-height: 1;
+}
+
+/* The progress bar, and what the project pays, on one line */
+.project-meta {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 4px 0 0 28px;
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+}
+
+.project-meter {
+    flex: 1 1 auto;
+    min-width: 40px;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(110, 70, 25, 0.2);
+    overflow: hidden;
+}
+
+.project-meter > span {
+    display: block;
+    height: 100%;
+    background: var(--success);
+}
+
+.project-tasks {
+    display: none;
+    margin: 0;
+    padding: 0 0 2px 22px;
+    list-style: none;
+}
+
+.project.unfolded .project-tasks {
+    display: block;
+}
+
+/* Every medal won, in the top bar: hovering one shows its card. It takes
+   the room left in the bar, and shows as many medals as fit (projects.js) */
+.medal-case {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    /* (room inside the clip for a medal lifted on hover) */
+    margin: -6px 0;
+    padding: 6px 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1px;
+}
+
+.medal-case[hidden] {
+    display: none;
+}
+
+.medal-case-item {
+    padding: 0 1px;
+    border: 0;
+    border-radius: 3px;
+    background: none;
+    cursor: help;
+    transition: transform 0.12s;
+}
+
+.medal-case-item:hover,
+.medal-case-item:focus-visible {
+    transform: translateY(-2px) rotate(-3deg);
+}
+
+.medal-case .medal {
+    display: block;
+    width: 24px;
+    height: 35px;
+    filter: drop-shadow(0 1px 1px rgba(40, 25, 10, 0.35));
+}
+
+.medal-case-arrow {
+    align-self: stretch;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.medal-case-arrow:hover {
+    color: var(--stamp-red);
+}
+
+/* At an end, the arrow keeps its room: the medals stay in place */
+.medal-case-arrow.spent {
+    visibility: hidden;
+}
+
+.medal-case {
+    flex-wrap: nowrap;
+}
+
+.medal {
+    overflow: visible;
+}
+
+/* The card of a medal: the medal large, its name, the project's tasks */
+.medal-card {
+    position: fixed;
+    z-index: 50;
+    display: flex;
+    gap: 12px;
+    max-width: 320px;
+    padding: 12px 14px;
+    /* Torn paper, like the province card (paper.js) */
+    color: var(--ink);
+    pointer-events: none;
+}
+
+.medal-card[hidden] {
+    display: none;
+}
+
+.medal-card-medal .medal {
+    width: 64px;
+    height: 93px;
+    filter: drop-shadow(0 2px 2px rgba(40, 25, 10, 0.35));
+}
+
+.medal-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.medal-card-name {
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    letter-spacing: 0.03em;
+}
+
+.medal-card-for {
+    font-size: 0.78rem;
+    color: var(--ink-muted);
+}
+
+.medal-card-tasks {
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.8rem;
+}
+
+/* The check beside the title, on its first line; a long title wraps under
+   its own text */
+.medal-card-tasks li {
+    display: flex;
+    align-items: baseline;
+    gap: 0.35em;
+}
+
+.medal-card-tasks li::before {
+    content: '✓';
+    flex: none;
+    color: var(--stamp-red);
+}
+
+/* The project popup: its medal, and another design */
+.medal-pick-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.medal-pick-medal .medal {
+    display: block;
+    width: 52px;
+    height: 75px;
+    filter: drop-shadow(0 2px 2px rgba(40, 25, 10, 0.35));
+}
+
+.medal-pick-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+}
+
+/* The medal's name: typed in, or the design's own as the placeholder */
+.medal-pick-text input {
+    box-sizing: border-box;
+    width: 100%;
+    font-family: var(--font-display);
+    letter-spacing: 0.03em;
+}
+
+.medal-pick-text input::placeholder {
+    color: var(--ink);
+    opacity: 0.75;
+}
+
+/* Dragging tasks in and out of projects */
+.task[draggable='true'] {
+    cursor: grab;
+}
+
+.task.dragging {
+    opacity: 0.45;
+}
+
+.drop-ok {
+    outline: 2px dashed var(--success);
+    outline-offset: 2px;
+}
+
+.drop-refused {
+    outline: 2px dashed var(--danger);
+    outline-offset: 2px;
+}
+
+/* A project's task done on an earlier day: done for good */
+.task.locked .task-check {
+    cursor: not-allowed;
+    opacity: 0.6;
+}
+
+.dispatch-medals li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.dispatch-medals .medal {
+    flex: none;
+    width: 28px;
+    height: 41px;
+    filter: drop-shadow(0 1px 1px rgba(40, 25, 10, 0.35));
+}
+
+/* ---------- The task folder: a tab per list (views.js) ----------
+   The folder's outline rises into a tab around each tab button (paper.js);
+   the tabs behind sit a little lower. The list open fills the folder. */
+
+.folder {
+    flex: 1 1 0;
+    --sheet: #dfc694;
+}
+
+.panel-head:has(.folder-tabs) {
+    padding: 0 6px;
+}
+
+.folder-tabs {
+    display: flex;
+    align-items: flex-start;
+    gap: 3px;
+    min-width: 0;
+}
+
+.folder-tab {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 1 auto;
+    min-width: 0;
+    margin-top: 5px;
+    padding: 7px 7px 5px;
+    border: 0;
+    background: none;
+    color: var(--ink-muted);
+    font-family: var(--font-display);
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.folder-tab.active {
+    margin-top: 0;
+    padding-bottom: 10px;
+    color: var(--ink);
+}
+
+.folder-tab:hover {
+    color: var(--stamp-red);
+}
+
+.folder-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.folder-tab .count {
+    min-width: 1.5em;
+    margin-left: 0;
+    padding: 0 4px;
+    font-size: 0.68rem;
+}
+
+.folder-tab:not(.active) .count {
+    opacity: 0.75;
+}
+
+.folder-page {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 0;
+    min-height: 0;
+    border-top: 1px solid rgba(110, 70, 25, 0.25);
+    box-shadow: inset 0 1px 0 rgba(255, 248, 230, 0.5);
+}
+
+.folder-page[hidden] {
+    display: none;
+}
+
+/* What the list holds, and the button to add to it */
+.page-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 34px;
+    padding: 4px 10px 2px 14px;
+}
+
+.page-hint {
+    overflow: hidden;
+    font-size: 0.78rem;
+    font-style: italic;
+    color: var(--ink-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.page-tools .add {
+    flex: none;
+    padding: 3px 8px;
+    border: 0;
+    background: transparent;
+    color: var(--stamp-red);
+    font-family: var(--font-display);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+}
+
+.page-tools .add:hover {
+    color: #6e1610;
+    text-decoration: underline 1.5px;
+    text-underline-offset: 3px;
+}
+
+/* The todo list's tab takes a task dragged out of a project */
+.folder-tab.drop-ok,
+.folder-tab.drop-refused {
+    outline-offset: -3px;
+}
+
+/* ---------- Phone: the map and each list, one at a time ---------- */
+
+.mobile-tabs {
+    display: none;
+}
+
+@media (max-width: 720px) {
+    /* The bar at the bottom switches; the folder needs no tabs of its own */
+    .folder-tabs {
+        display: none;
+    }
+
+    .mobile-tabs {
+        --sheet: #e3d3ae;
+        position: fixed;
+        left: 6px;
+        right: 6px;
+        bottom: 6px;
+        z-index: 10;
+        display: flex;
+        gap: 2px;
+        padding: 6px 6px 7px;
+    }
+
+    .mobile-tabs button {
+        --sheet: var(--paper-light);
+        display: flex;
+        flex: 1 1 0;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        padding: 5px 2px 4px;
+        border: 0;
+        background: none;
+        color: var(--ink);
+        font-family: var(--font-display);
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0;
+        cursor: pointer;
+    }
+
+    .mobile-tabs button.active {
+        --sheet: var(--stamp-red);
+        color: var(--on-accent);
+    }
+
+    .mobile-tabs .count {
+        margin: 0;
+        font-size: 0.62rem;
+    }
+
+    .mobile-tabs button.active .count {
+        --sheet: var(--paper-light);
+        color: var(--stamp-red);
+    }
+}
+
+/* ---------- Demo mode ----------
+   A red ink stamp in the top bar (in place of the save status), so the
+   demo is never taken for the real game. */
+
+.save-status[data-state='demo'] {
+    --sheet: transparent;
+    padding: 1px 10px;
+    border: 2px solid var(--stamp-red);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--stamp-red);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transform: rotate(-3deg);
 }

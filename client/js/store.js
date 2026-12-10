@@ -1,22 +1,24 @@
 /**
  * @file Current game state with subscribe/notify, and where it is saved.
  *
- * The state is { tasks, ledger, campaign }. With the real data it is saved
+ * The state is { tasks, ledger, campaign, projects, medals, ceasefires }. With the real data it is saved
  * on the server (one document per user, see php/lib/save.php):
  * loaded when the app starts, saved shortly after every change, retried
  * when the network fails. Test sessions (see session.js) stay in this
- * browser's localStorage; the "demo" one is filled with generated data the
+ * browser's localStorage, and are never sent to the server; the "demo" one,
+ * and the demo mode's (demo-mode.js), are filled with generated data the
  * first time (or again after a reset). Either way, the days are settled
  * here, in the browser (app.js), with the game engine.
  */
 
 import { generateDemoData } from '/engine/demo.js';
 import { upgradeCampaign } from '/engine/units.js';
-import { session, prefix } from './session.js';
+import { designMedal } from '/engine/medals.js';
+import { session, demoMode, prefix } from './session.js';
 import { now } from './clock.js';
 import { loadSave, putSave } from './api.js';
 
-export { session };
+export { session, demoMode };
 
 /**
  * @template T
@@ -43,9 +45,33 @@ export function createStore(initial) {
 
 /* ---------- Shape of the saved state ---------- */
 
+/** A medal design without the class its name once had ("… (Second Class)"). */
+const classless = (d) => ({ ...d, name: d.name.replace(/ \((First|Second|Third) Class\)$/, '') });
+
 /** A complete, well-formed state from whatever was saved (old versions included). */
 function normalize(data) {
-    const tasks = Array.isArray(data?.tasks) ? data.tasks.map(({ priority: _priority, ...task }) => task) : [];
+    // Projects and medals from before medals had designs get one (of their id)
+    const projects = Array.isArray(data?.projects)
+        ? data.projects.filter((p) => p && typeof p.id === 'string').map((p) => ({ ...p, medal: classless(p.medal ?? designMedal(p.id)) }))
+        : [];
+    const medals = Array.isArray(data?.medals)
+        ? data.medals
+              .filter((m) => m && typeof m.projectId === 'string')
+              .map(({ tier: _tier, ...m }) => ({
+                  taskTitles: [],
+                  points: 0,
+                  ...m,
+                  design: classless(m.design ?? designMedal(m.projectId)),
+              }))
+        : [];
+    // A task of a project that is gone (or a daily task) belongs to none
+    const projectIds = new Set(projects.map((p) => p.id));
+    const tasks = Array.isArray(data?.tasks)
+        ? data.tasks.map(({ priority: _priority, ...task }) => ({
+              ...task,
+              projectId: !task.recurring && projectIds.has(task.projectId) ? task.projectId : null,
+          }))
+        : [];
     const ledger = data?.ledger && typeof data.ledger.balance === 'number' ? data.ledger : { balance: 0, settledThrough: null };
     // Units of the current map, or null: app.js deploys new ones when needed
     // (units saved with a size become groups of as many battalions)
@@ -53,12 +79,24 @@ function normalize(data) {
         data?.campaign && Array.isArray(data.campaign.units) && typeof data.campaign.seed === 'string'
             ? upgradeCampaign(data.campaign)
             : null;
-    return { tasks, ledger, campaign };
+    const ceasefires = Array.isArray(data?.ceasefires)
+        ? data.ceasefires
+              .filter((c) => typeof c?.from === 'string' && typeof c?.to === 'string')
+              .map((c) => ({ from: c.from, to: c.to, shifted: Array.isArray(c.shifted) ? c.shifted : [] }))
+        : [];
+    return { tasks, ledger, campaign, projects, medals, ceasefires };
 }
 
 /* ---------- localStorage (test sessions, and data from before the server) ---------- */
 
-const KEYS = { tasks: `${prefix}tasks.v1`, ledger: `${prefix}ledger.v1`, campaign: `${prefix}campaign.v1` };
+const KEYS = {
+    tasks: `${prefix}tasks.v1`,
+    ledger: `${prefix}ledger.v1`,
+    campaign: `${prefix}campaign.v1`,
+    projects: `${prefix}projects.v1`,
+    medals: `${prefix}medals.v1`,
+    ceasefires: `${prefix}ceasefires.v1`,
+};
 
 function readLocal() {
     const read = (key) => {
@@ -68,7 +106,7 @@ function readLocal() {
             return null;
         }
     };
-    const raw = { tasks: read(KEYS.tasks), ledger: read(KEYS.ledger), campaign: read(KEYS.campaign) };
+    const raw = Object.fromEntries(Object.entries(KEYS).map(([name, key]) => [name, read(key)]));
     return raw.tasks === null && raw.ledger === null && raw.campaign === null ? null : raw;
 }
 
@@ -92,10 +130,11 @@ function clearLocal() {
 
 /**
  * Save status, for the indicator in the top bar:
- * 'saved' | 'saving' | 'offline' (will retry) | 'conflict' (saved elsewhere: reloading) | 'local' (test session).
+ * 'saved' | 'saving' | 'offline' (will retry) | 'conflict' (saved elsewhere: reloading) | 'local' (test session)
+ * | 'demo' (demo mode).
  */
 const statusListeners = new Set();
-let status = session ? 'local' : 'saved';
+let status = demoMode ? 'demo' : session ? 'local' : 'saved';
 function setStatus(s) {
     status = s;
     for (const l of statusListeners) l(s);
@@ -208,7 +247,12 @@ let persist;
 let discard = () => {};
 if (session) {
     const local = readLocal();
-    initial = session === 'demo' && local === null ? { ...generateDemoData({ now: now() }), campaign: null } : normalize(local);
+    // (no campaign: app.js starts one, the demo mode's without asking). The
+    // demo mode opens on a new day, its first report comes with Skip day, and
+    // nothing overdue yet: the days it skips grant points
+    const generated = (session === 'demo' || demoMode) && local === null;
+    const options = demoMode ? { unsettledDays: 0, overdue: false } : {};
+    initial = generated ? { ...generateDemoData({ now: now(), ...options }), campaign: null } : normalize(local);
     persist = writeLocal;
     writeLocal(initial);
 } else {
