@@ -24,6 +24,9 @@ import { battleForces, winChance } from '/engine/combat.js';
 import { renderActionBar } from './ui/actions.js';
 import { h } from './ui/dom.js';
 import { t, tn, translateMessage, localName } from './i18n.js';
+import { isCeasefireDay } from '/engine/ceasefire.js';
+import { dayKey } from '/engine/tasks.js';
+import { now } from './clock.js';
 import { playSelect, playMove, playStack, playResupply, playRefused, playBattle, playKey } from './ui/sound.js';
 
 /** Same number for the same text (FNV-1a). */
@@ -73,7 +76,9 @@ export function createGameController({ view, store, getMap, info, actionBar, not
     const campaign = () => store.get().campaign;
     const player = () => getMap().factions.find((f) => f.isPlayer);
     const unitById = (id) => campaign()?.units.find((u) => u.id === id) ?? null;
-    const actor = () => ({ faction: player().id, balance: store.get().ledger.balance });
+    /** Whether today is a ceasefire day: no attacks. */
+    const ceasefire = () => isCeasefireDay(store.get().ceasefires, dayKey(now()));
+    const actor = () => ({ faction: player().id, balance: store.get().ledger.balance, ceasefire: ceasefire() });
     const isOwn = (unit) => unit?.faction === player().id;
     /** The selected units that still exist. */
     const selectedUnits = () => selection.map(unitById).filter(Boolean);
@@ -146,11 +151,13 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                 }
               : { ok: false, reason: t('No province of yours next to the selection.') };
 
-        const attack = !rested
-            ? { ok: false, reason: tired }
-            : groupAttacks(units).length
-              ? { ok: balance >= attackCost(1), cost: String(attackCost(1)), reason: needs(attackCost(1)) }
-              : { ok: false, reason: t('No enemy province next to the selection.') };
+        const attack = ceasefire()
+            ? { ok: false, reason: t('No attacks during the ceasefire.') }
+            : !rested
+              ? { ok: false, reason: tired }
+              : groupAttacks(units).length
+                ? { ok: balance >= attackCost(1), cost: String(attackCost(1)), reason: needs(attackCost(1)) }
+                : { ok: false, reason: t('No enemy province next to the selection.') };
 
         const toStrengthen = units.filter((u) => u.strength < UNITS.maxStrength);
         const strengthenCost = toStrengthen.length * ACTION_COSTS.strengthen;

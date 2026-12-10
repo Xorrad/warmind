@@ -110,6 +110,19 @@ export const PROJECTS = {
 };
 
 /**
+ * Ceasefires: days off the war (vacations). On a ceasefire day no points are
+ * granted nor lost, the enemy does not play, attacks are refused, daily
+ * tasks keep their streak and deadlines are pushed back (see ceasefire.js).
+ * One lasts at most maxDays, starts within noticeDays, and a calendar year
+ * has daysPerYear of them.
+ */
+export const CEASEFIRE = {
+    maxDays: 21,
+    daysPerYear: 30,
+    noticeDays: 90,
+};
+
+/**
  * Units. size counts battalions; strength is the state of their equipment
  * (0 to 100); motivation goes from 0 to 1. Each faction starts with one unit
  * on its capital plus one per provincesPerUnit provinces, placed on its

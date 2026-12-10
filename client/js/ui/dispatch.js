@@ -22,7 +22,7 @@ export function createDispatchDialog(dialog) {
     });
 
     /**
-     * @param {{ day: string, points: number }[]} granted
+     * @param {{ day: string, points: number, ceasefire?: boolean }[]} granted
      * @param {(import('/engine/combat.js').BattleReport & { day: string })[]} reports
      * @param {import('/engine/mapgen.js').GameMap} map Map before the enemy turns (names, colours).
      * @param {import('/engine/projects.js').Medal[]} medals Of the projects completed.
@@ -64,7 +64,14 @@ export function createDispatchDialog(dialog) {
                     'ul',
                     {},
                     ...granted.map((g) =>
-                        h('li', {}, `${date(g.day)}: `, h('strong', { class: g.points ? 'pos' : 'neg' }, t('+{n} AP', { n: g.points }))),
+                        g.ceasefire
+                            ? h('li', { class: 'ceasefire-day' }, `${date(g.day)}: `, t('ceasefire'))
+                            : h(
+                                  'li',
+                                  {},
+                                  `${date(g.day)}: `,
+                                  h('strong', { class: g.points ? 'pos' : 'neg' }, t('+{n} AP', { n: g.points })),
+                              ),
                     ),
                     ...paid.map((m) =>
                         h(

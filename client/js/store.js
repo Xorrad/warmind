@@ -1,7 +1,7 @@
 /**
  * @file Current game state with subscribe/notify, and where it is saved.
  *
- * The state is { tasks, ledger, campaign, projects, medals }. With the real data it is saved
+ * The state is { tasks, ledger, campaign, projects, medals, ceasefires }. With the real data it is saved
  * on the server (one document per user, see php/lib/save.php):
  * loaded when the app starts, saved shortly after every change, retried
  * when the network fails. Test sessions (see session.js) stay in this
@@ -78,7 +78,12 @@ function normalize(data) {
         data?.campaign && Array.isArray(data.campaign.units) && typeof data.campaign.seed === 'string'
             ? upgradeCampaign(data.campaign)
             : null;
-    return { tasks, ledger, campaign, projects, medals };
+    const ceasefires = Array.isArray(data?.ceasefires)
+        ? data.ceasefires
+              .filter((c) => typeof c?.from === 'string' && typeof c?.to === 'string')
+              .map((c) => ({ from: c.from, to: c.to, shifted: Array.isArray(c.shifted) ? c.shifted : [] }))
+        : [];
+    return { tasks, ledger, campaign, projects, medals, ceasefires };
 }
 
 /* ---------- localStorage (test sessions, and data from before the server) ---------- */
@@ -89,6 +94,7 @@ const KEYS = {
     campaign: `${prefix}campaign.v1`,
     projects: `${prefix}projects.v1`,
     medals: `${prefix}medals.v1`,
+    ceasefires: `${prefix}ceasefires.v1`,
 };
 
 function readLocal() {

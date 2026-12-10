@@ -25,6 +25,17 @@
                     <small class="points-gain" data-points-gain></small>
                     <div class="points-popover" id="points-details" role="tooltip"></div>
                 </div>
+                <!-- A white flag, by the points it pauses: declare a ceasefire before going away (ceasefire.js) -->
+                <button
+                    type="button"
+                    class="menu-btn ceasefire-btn"
+                    data-ceasefire-button
+                    aria-haspopup="dialog"
+                    aria-label="Ceasefire"
+                    data-i18n-attr="aria-label"
+                >
+                    <span class="flag" aria-hidden="true">⚐</span> <span data-i18n>Ceasefire</span>
+                </button>
                 <!-- The medals won with projects (projects.js): hovering one shows its card -->
                 <span class="topbar-divider medal-divider" aria-hidden="true"></span>
                 <div class="medal-case" data-medal-case hidden></div>
@@ -35,12 +46,23 @@
                 <span class="topbar-divider push" aria-hidden="true"></span>
                 <!-- The radio (radio.js): it plays the music -->
                 <div class="radio-slot" id="radio"></div>
-                <!-- Today and the campaign turn: a set with the radio, its own lit screen -->
+                <!-- Today and the campaign turn: a set with the radio, its own lit screen;
+                     a button that opens the ceasefire (ceasefire.js), which it shows while on -->
                 <div class="campaign-date" aria-live="polite">
-                    <div class="date-screen">
-                        <span class="date-turn"><span data-i18n>Campaign turn</span> <strong data-campaign-turn>1</strong></span>
+                    <button
+                        type="button"
+                        class="date-screen"
+                        data-ceasefire-open
+                        aria-haspopup="dialog"
+                        title="Ceasefire"
+                        data-i18n-attr="title"
+                    >
+                        <span class="date-turn" data-turn-line
+                            ><span data-i18n>Campaign turn</span> <strong data-campaign-turn>1</strong></span
+                        >
+                        <span class="date-turn" data-ceasefire-line hidden></span>
                         <time data-campaign-date></time>
-                    </div>
+                    </button>
                 </div>
                 <span class="topbar-divider" aria-hidden="true"></span>
                 <div class="user-menu">
@@ -342,6 +364,43 @@
                 <div class="modal-actions">
                     <button type="submit" value="cancel" class="secondary" data-confirm-cancel data-i18n>Cancel</button>
                     <button type="submit" value="confirm" class="primary danger" data-confirm-ok data-i18n>Confirm</button>
+                </div>
+            </form>
+        </dialog>
+
+        <dialog class="modal ceasefire" id="ceasefire-dialog" aria-labelledby="ceasefire-dialog-title">
+            <form method="dialog" novalidate>
+                <h2 id="ceasefire-dialog-title" data-i18n>Ceasefire</h2>
+                <p class="ceasefire-intro" data-i18n>
+                    Going away? During a ceasefire the war stops: no points are won or lost, the enemy does not move and you cannot attack.
+                    Daily streaks hold, and deadlines move back by its length.
+                </p>
+
+                <!-- The ceasefire on or planned, if any -->
+                <div class="ceasefire-status" data-ceasefire-status hidden>
+                    <p data-ceasefire-summary></p>
+                    <button type="button" class="menu-btn danger" data-ceasefire-end></button>
+                </div>
+
+                <!-- Otherwise, declaring one -->
+                <div data-ceasefire-form>
+                    <div class="ceasefire-dates">
+                        <label class="field">
+                            <span data-i18n>First day</span>
+                            <input name="from" type="date" required />
+                        </label>
+                        <label class="field">
+                            <span data-i18n>Last day</span>
+                            <input name="to" type="date" required />
+                        </label>
+                    </div>
+                    <small class="hint" data-ceasefire-hint></small>
+                    <small class="error" data-ceasefire-error></small>
+                </div>
+
+                <div class="modal-actions">
+                    <button type="submit" value="cancel" formnovalidate class="secondary" data-i18n>Close</button>
+                    <button type="submit" value="declare" class="primary" data-ceasefire-declare data-i18n>Declare the ceasefire</button>
                 </div>
             </form>
         </dialog>

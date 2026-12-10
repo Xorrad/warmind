@@ -20,7 +20,10 @@ export async function renderVersion(el) {
         const build = await getBuild();
         const dev = build.env !== 'production' ? '-dev' : '';
         el.textContent = `v${build.version}${build.commit ? `${dev} · ${build.commit}` : dev}`;
-        el.title = [build.commit && t('commit {commit}', { commit: build.commit }), t('started {date}', { date: build.builtAt })]
+        el.title = [
+            build.commit && t('commit {commit}', { commit: build.commit }),
+            build.builtAt && t('started {date}', { date: build.builtAt }),
+        ]
             .filter(Boolean)
             .join(', ');
     } catch {
@@ -90,6 +93,17 @@ function popover(balance, estimate, { tasks, provincesOwned, completedToday, pro
         .filter((p) => p.amount >= 0.05 && !estimate.overdue.includes(p.taskId))
         .sort((a, b) => b.amount - a.amount)
         .slice(0, 3);
+
+    // A ceasefire day: nothing won nor lost (only the projects pay)
+    if (estimate.ceasefire) {
+        return [
+            h('div', { class: 'pp-balance' }, ...tParts('{n} AP available', { n: h('strong', {}, String(balance)) })),
+            h('div', { class: 'pp-section' }, t('Estimated gain at midnight')),
+            row(t('Ceasefire: no points won or lost today'), '0'),
+            ...projects.map((p) => row(t('Project "{title}" completed', { title: p.title }), `+${p.points}`, 'pos')),
+            row(t('Total'), `+${fromProjects}`, 'total'),
+        ];
+    }
 
     return [
         h('div', { class: 'pp-balance' }, ...tParts('{n} AP available', { n: h('strong', {}, String(balance)) })),

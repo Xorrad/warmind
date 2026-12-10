@@ -411,6 +411,61 @@
     background: var(--bg);
 }
 
+/* The ceasefire: a white flag on white paper, waved while one is on */
+.menu-btn.ceasefire-btn {
+    --sheet: #fbf9f2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.menu-btn.ceasefire-btn:hover {
+    --sheet: #ffffff;
+}
+
+/* Where the bar runs short: the flag alone (named by its aria-label and title) */
+@media (max-width: 1500px) {
+    .ceasefire-btn [data-i18n] {
+        display: none;
+    }
+
+    .ceasefire-btn .flag {
+        font-size: 1.35em;
+    }
+}
+
+.ceasefire-btn .flag {
+    font-size: 1.1em;
+    line-height: 1;
+}
+
+.menu-btn.ceasefire-btn.on {
+    --sheet: #ffffff;
+    filter: drop-shadow(0 0 3px rgba(255, 255, 255, 0.9));
+}
+
+.ceasefire-btn.on .flag {
+    display: inline-block;
+    animation: flag-wave 2.4s ease-in-out infinite;
+    transform-origin: 20% 90%;
+}
+
+@keyframes flag-wave {
+    0%,
+    100% {
+        transform: rotate(-6deg);
+    }
+    50% {
+        transform: rotate(6deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ceasefire-btn.on .flag {
+        animation: none;
+    }
+}
+
 .session-date {
     font-variant-numeric: tabular-nums;
 }
@@ -2409,6 +2464,62 @@ input[type='radio'] {
     font-size: 13px;
     letter-spacing: 0.06em;
     text-transform: uppercase;
+}
+
+/* The screen is a button: it opens the ceasefire */
+button.date-screen {
+    border: 0;
+    cursor: pointer;
+}
+
+button.date-screen:hover {
+    filter: brightness(1.06);
+}
+
+button.date-screen:focus-visible {
+    outline: 2px solid var(--focus, #f3e9d0);
+    outline-offset: 3px;
+}
+
+/* During a ceasefire: a white flag, and a paler, quiet backlight */
+.campaign-date.ceasefire .date-screen {
+    background:
+        repeating-linear-gradient(90deg, rgba(40, 60, 20, 0.07) 0 1px, transparent 1px 2px),
+        repeating-linear-gradient(0deg, rgba(40, 60, 20, 0.07) 0 1px, transparent 1px 2px), linear-gradient(#c7cdb2, #aab394);
+}
+
+.campaign-date.ceasefire [data-ceasefire-line]::before {
+    content: '⚐ ';
+}
+
+/* ---------- The ceasefire popup (ceasefire.js) ---------- */
+
+.ceasefire-intro {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.ceasefire-dates {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+}
+
+.ceasefire-status {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+}
+
+.ceasefire-status p {
+    margin: 0;
+    font-weight: 700;
+}
+
+.ceasefire-day {
+    color: var(--text-muted);
+    font-style: italic;
 }
 
 /* The fold button: on a phone only */
