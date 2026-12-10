@@ -79,6 +79,9 @@
     display: grid;
     place-items: center;
     background: transparent;
+    /* Always the map column's second row, even when the bar above is
+       hidden (else the map takes the bar's row, which has no height) */
+    grid-row: 2;
 }
 
 /* ---------- Body: task side panel + map ---------- */
