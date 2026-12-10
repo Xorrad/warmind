@@ -44,12 +44,18 @@ import { estimateToday, completionGains } from '/engine/tick.js';
 import { createProject, renameProject, deleteProject, tasksOf, moveTask, moveError, projectsCompleting } from '/engine/projects.js';
 import { t, tn, locale, translateMessage, localName } from './i18n.js';
 import { medalName } from './ui/medals.js';
+import { createCeasefireDialog, renderCeasefireScreen } from './ui/ceasefire.js';
+import { ceasefireDays, declareCeasefire, endCeasefire } from '/engine/ceasefire.js';
 
 const seedInput = /** @type {HTMLInputElement} */ (document.getElementById('seed'));
 /** The generated map, and the same map with the campaign's current owners. */
 let baseMap = null;
 let map = null;
 let mapCampaign = null;
+
+/** The date screen of the top bar: it opens the ceasefire popup, and shows the ceasefire. */
+const ceasefireScreen = document.querySelector('[data-ceasefire-open]');
+const ceasefireButton = document.querySelector('[data-ceasefire-button]');
 
 /** Recompute the displayed map when the campaign (owners) changed. */
 function syncMap() {
@@ -199,7 +205,8 @@ const taskDialog = createTaskDialog(
 function gainOf(id) {
     if (!map) return 0;
     const now = clockNow();
-    return completionGains(store.get().tasks, { provincesOwned: provincesOwned(), now }).get(id) ?? 0;
+    const { tasks, ceasefires } = store.get();
+    return completionGains(tasks, { provincesOwned: provincesOwned(), now, ceasefires }).get(id) ?? 0;
 }
 
 const askConfirm = createConfirmDialog(document.getElementById('confirm-dialog'));
@@ -393,11 +400,12 @@ function renderDate(now) {
 function renderAll() {
     const now = clockNow();
     renderDate(now);
-    const { tasks, ledger, projects, medals } = store.get();
+    const { tasks, ledger, projects, medals, ceasefires } = store.get();
+    renderCeasefireScreen(ceasefireScreen, ceasefires, now, ceasefireButton);
     if (!map) return;
-    const context = { provincesOwned: provincesOwned(), now };
+    const context = { provincesOwned: provincesOwned(), now, ceasefires };
     const gains = completionGains(tasks, context);
-    renderTasks(panels, tasks, now, gains, taskCallbacks);
+    renderTasks(panels, tasks, now, gains, taskCallbacks, ceasefireDays(ceasefires));
     renderProjects(projectPanel, { projects, tasks, medals }, now, gains, projectCallbacks, taskCallbacks);
     renderPoints(pointsEl, ledger.balance, estimateToday(tasks, context), {
         tasks,
@@ -556,6 +564,28 @@ const settings = createSettingsDialog(
     music,
 );
 document.querySelector('[data-settings-open]').addEventListener('click', () => settings.open());
+
+// Ceasefires: the date screen opens them
+const ceasefire = createCeasefireDialog(document.getElementById('ceasefire-dialog'), {
+    get: () => store.get().ceasefires,
+    now: clockNow,
+    onDeclare(dates) {
+        store.update((s) => ({ ...s, ...declareCeasefire(s, dates, clockNow()) }));
+        const when = new Date(`${dates.from}T12:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'long' });
+        notify(
+            dates.from === dayKey(clockNow())
+                ? t('The war stops today. Enjoy the rest.')
+                : t('The war stops on {date}. Enjoy the rest.', { date: when }),
+            'info',
+            t('Ceasefire declared'),
+        );
+    },
+    onEnd() {
+        store.update((s) => ({ ...s, ...endCeasefire(s, clockNow()) }));
+    },
+});
+ceasefireScreen.addEventListener('click', () => ceasefire.open());
+ceasefireButton.addEventListener('click', () => ceasefire.open());
 
 // The saved campaign; none (a new account, or after a reset): the new game
 // menu. Test sessions may name a seed (?seed=): a campaign on it.

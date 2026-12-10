@@ -20,9 +20,10 @@ import { settleProjects } from './projects.js';
  * @property {import('./units.js').Campaign|null} campaign
  * @property {import('./projects.js').Project[]} projects
  * @property {import('./projects.js').Medal[]} medals
+ * @property {import('./ceasefire.js').Ceasefire[]} [ceasefires]
  *
  * @typedef {object} Settlement What a settlement brought, for the report.
- * @property {{ day: string, points: number }[]} granted
+ * @property {{ day: string, points: number, ceasefire?: boolean }[]} granted
  * @property {object[]} reports Battle reports of the enemy turns (with `day`).
  * @property {import('./projects.js').Medal[]} medals Medals of the projects completed
  *   (and the points each brought, already in the balance).
@@ -52,7 +53,7 @@ export function settleGame(state, { now, map }) {
     const bonus = projects.awarded.reduce((sum, m) => sum + m.points, 0);
     const credited = (l) => (bonus ? { ...l, balance: l.balance + bonus } : l);
 
-    const result = settleDays(ledger, tasks, { provincesOwned, now });
+    const result = settleDays(ledger, tasks, { provincesOwned, now, ceasefires: state.ceasefires });
     if (!result.granted.length) {
         // Unchanged state when nothing moved, so callers can skip saving
         const unchanged = result.ledger.settledThrough === ledger.settledThrough && !bonus;
@@ -63,10 +64,11 @@ export function settleGame(state, { now, map }) {
         };
     }
 
+    // (the enemy rests on ceasefire days)
     const enemy = playDays(
         campaign,
         baseMap,
-        result.granted.map((g) => g.day),
+        result.granted.filter((g) => !g.ceasefire).map((g) => g.day),
     );
     return {
         state: { ...withMedals, ledger: credited(result.ledger), campaign: refreshMoves(enemy.campaign) },

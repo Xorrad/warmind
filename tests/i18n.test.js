@@ -34,7 +34,7 @@ const tableKeys = [
 function messages() {
     const out = new Set();
     const sentence = (s) => /^[A-Z"$].*[.]$/.test(s);
-    for (const file of ['actions.js', 'tasks.js', 'projects.js']) {
+    for (const file of ['actions.js', 'tasks.js', 'projects.js', 'ceasefire.js']) {
         const code = readFileSync(new URL(`../engine/${file}`, import.meta.url), 'utf8');
         const visit = (node, parent) => {
             if (!node || typeof node.type !== 'string') return;

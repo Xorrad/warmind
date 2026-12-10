@@ -175,20 +175,23 @@ export function daysLeft(task, now) {
 
 /**
  * Current streak of a recurring task: consecutive days done, ending today
- * (or yesterday, since today is not over yet).
+ * (or yesterday, since today is not over yet). Ceasefire days not done are
+ * skipped: they neither break the streak nor add to it.
  * @param {Task} task
  * @param {Date} now
+ * @param {Set<string>} [paused] Ceasefire days (ceasefire.js ceasefireDays).
  * @returns {number}
  */
-export function streakOf(task, now) {
+export function streakOf(task, now, paused = new Set()) {
     if (!task.recurring) return 0;
     const done = new Set(task.doneOn);
+    const oldest = shiftDay(dayKey(now), -TASKS.historyDays);
     let day = dayKey(now);
     if (!done.has(day)) day = shiftDay(day, -1);
     let streak = 0;
-    while (done.has(day)) {
-        streak++;
-        day = shiftDay(day, -1);
+    for (; day >= oldest; day = shiftDay(day, -1)) {
+        if (done.has(day)) streak++;
+        else if (!paused.has(day)) break;
     }
     return streak;
 }

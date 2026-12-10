@@ -4,7 +4,7 @@
  */
 
 import { TASKS } from '/engine/config.js';
-import { partitionTasks, isOverdue, isDoneToday, streakOf, daysLeft } from '/engine/tasks.js';
+import { partitionTasks, isOverdue, isDoneToday, streakOf, daysLeft, dayKey } from '/engine/tasks.js';
 import { isLocked, canJoin } from '/engine/projects.js';
 import { h } from './dom.js';
 import { t, tn, locale } from '../i18n.js';
@@ -83,10 +83,11 @@ function onCheck(event, task, done, onToggle) {
  * @param {Date} now
  * @param {Map<string, number>} gains Points each open task would add if completed now.
  * @param {TaskCallbacks} callbacks
+ * @param {Set<string>} [paused] Ceasefire days (streaks hold over them).
  */
-export function renderTasks(panels, tasks, now, gains, callbacks) {
+export function renderTasks(panels, tasks, now, gains, callbacks, paused = new Set()) {
     const { todo, streaks, completed } = partitionTasks(tasks, now);
-    const ctx = { now, gains, callbacks };
+    const ctx = { now, gains, callbacks, paused };
     fill(panels.todo, todo, ctx, t('Nothing left to do. Add a task to earn points.'));
     fill(panels.streaks, streaks, ctx, t('No daily task yet. Add habits you want to keep every day.'));
     fillPaged(panels.completed, completed, ctx, t('Nothing completed yet.'));
@@ -151,9 +152,9 @@ function fillPaged(container, tasks, ctx, emptyText) {
  * One task: its checkbox, title and due date (a button that edits it),
  * points badge, streak and delete button. Also used in the projects panel.
  * @param {import('/engine/tasks.js').Task} task
- * @param {{ now: Date, gains: Map<string, number>, callbacks: TaskCallbacks }} ctx
+ * @param {{ now: Date, gains: Map<string, number>, callbacks: TaskCallbacks, paused?: Set<string> }} ctx
  */
-export function taskItem(task, { now, gains, callbacks: { onToggle, onEdit, onDelete } }) {
+export function taskItem(task, { now, gains, callbacks: { onToggle, onEdit, onDelete }, paused = new Set() }) {
     const overdue = isOverdue(task, now);
     const done = (task.recurring ? isDoneToday(task, now) : task.completedAt !== null) || striking.has(task.id);
     const dueToday = !task.recurring && !done && !overdue && new Date(task.dueAt).toDateString() === now.toDateString();
@@ -188,7 +189,7 @@ export function taskItem(task, { now, gains, callbacks: { onToggle, onEdit, onDe
             h('span', { class: 'task-meta' }, ...meta(task, now, overdue)),
         ),
         gains.has(task.id) && gainBadge(gains.get(task.id), overdue),
-        task.recurring && streakBadge(task, now, done),
+        task.recurring && streakBadge(task, now, done, paused),
         h(
             'button',
             {
@@ -239,16 +240,20 @@ function meta(task, now, overdue) {
 
 /**
  * Streak counter of a daily task. When today is not done yet the streak is
- * still alive but at risk, which is shown with a dimmed badge.
+ * still alive but at risk, which is shown with a dimmed badge (on a
+ * ceasefire day it is not at risk: it holds).
  */
-function streakBadge(task, now, done) {
-    const streak = streakOf(task, now);
+function streakBadge(task, now, done, paused) {
+    const streak = streakOf(task, now, paused);
+    const resting = paused.has(dayKey(now));
     const state = done ? 'kept' : streak ? 'at-risk' : 'none';
     const label = done
         ? tn(streak, '{n}-day streak', '{n}-day streak|plural')
-        : streak
-          ? tn(streak, '{n}-day streak, do it today to keep it', '{n}-day streak, do it today to keep it|plural')
-          : t('No streak yet');
+        : streak && resting
+          ? tn(streak, '{n}-day streak, held during the ceasefire', '{n}-day streak, held during the ceasefire|plural')
+          : streak
+            ? tn(streak, '{n}-day streak, do it today to keep it', '{n}-day streak, do it today to keep it|plural')
+            : t('No streak yet');
     return h(
         'span',
         { class: `streak-badge ${state}`, title: label, 'aria-label': label },

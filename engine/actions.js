@@ -130,12 +130,16 @@ function validateAttack(campaign, map, { faction, balance }, action) {
  * Check an action for a faction with `balance` action points.
  * @param {import('./units.js').Campaign} campaign
  * @param {import('./mapgen.js').GameMap} map
- * @param {{ faction: number, balance: number }} actor
+ * @param {{ faction: number, balance: number, ceasefire?: boolean }} actor ceasefire: today is a
+ *   ceasefire day (no attacks).
  * @param {Action} action
  * @returns {Validation}
  */
-export function validateAction(campaign, map, { faction, balance }, action) {
-    if (action.type === 'attack') return validateAttack(campaign, map, { faction, balance }, action);
+export function validateAction(campaign, map, { faction, balance, ceasefire }, action) {
+    if (action.type === 'attack') {
+        if (ceasefire) return { ok: false, reason: 'No attacks during the ceasefire.' };
+        return validateAttack(campaign, map, { faction, balance }, action);
+    }
     const unit = campaign.units.find((u) => u.id === action.unitId);
     if (!unit) return { ok: false, reason: 'This unit no longer exists.' };
     if (unit.faction !== faction) return { ok: false, reason: 'This unit belongs to another faction.' };

@@ -218,6 +218,30 @@ describe('what a save may claim', () => {
         expect((await c.post('/api/save', { data: game({ projects: {} }), version })).status).toBe(400);
     });
 
+    it('keeps the ceasefires of settled days as they were, but lets them end early', async () => {
+        const cf = (from, to, shifted = []) => ({ from, to, shifted });
+        // Today is the 15th, settled through the 14th: one from today is the player's
+        const first = await save(game({ ceasefires: [cf('2026-11-15', '2026-11-20', ['t1'])] }));
+        expect(first.ceasefires).toEqual([cf('2026-11-15', '2026-11-20', ['t1'])]);
+        // One over past days is refused; so is one too long
+        const past = await save(game({ ceasefires: [cf('2026-11-15', '2026-11-20', ['t1']), cf('2026-11-01', '2026-11-03')] }));
+        expect(past.ceasefires).toEqual([cf('2026-11-15', '2026-11-20', ['t1'])]);
+        expect((await save(game({ ceasefires: [cf('2026-11-15', '2026-12-31')] }))).ceasefires).toEqual([]);
+
+        // Days later, with its first days settled: it can only end early, not before them nor later
+        await save(game({ ceasefires: [cf('2026-11-15', '2026-11-20', ['t1'])] }));
+        srv.now = new Date('2026-11-18T09:00:00Z');
+        const settled = { ledger: { balance: 0, settledThrough: '2026-11-17' } };
+        await save(game({ ...settled, ceasefires: [cf('2026-11-15', '2026-11-20', ['t1'])] }));
+        const removed = await save(game({ ...settled, ceasefires: [] }));
+        expect(removed.ceasefires).toEqual([cf('2026-11-15', '2026-11-17', ['t1'])]);
+        const longer = await save(game({ ...settled, ceasefires: [cf('2026-11-15', '2026-11-25', ['t1'])] }));
+        expect(longer.ceasefires).toEqual([cf('2026-11-15', '2026-11-17', ['t1'])]);
+        // Lists or nothing
+        const { version } = (await c.get('/api/save')).body;
+        expect((await c.post('/api/save', { data: game({ ceasefires: {} }), version })).status).toBe(400);
+    });
+
     it('accepts the days the browser settles with the engine', async () => {
         const map = generateMap({ seed: 'browser-turn' });
         const campaign = deployUnits(map);
