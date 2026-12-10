@@ -3410,6 +3410,16 @@ button.date-screen:focus-visible {
     width: min(480px, calc(100vw - 32px));
 }
 
+/* Taller than a short window: the sheet stays on screen and its text scrolls.
+   (The dialog itself stays overflow: visible for its torn paper and shadow.) */
+.modal.settings .modal-body {
+    max-height: calc(100dvh - 2em - 6px);
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+}
+
 /* The title, ruled off from the settings */
 .settings-head {
     display: flex;
