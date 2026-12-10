@@ -213,5 +213,8 @@ export function createBattleDialog(dialog) {
         close.focus();
     }
 
-    return { open, showResult, close: () => dialog.close() };
+    /** Call `fn` once, when the popup next closes. */
+    const onClose = (fn) => dialog.addEventListener('close', fn, { once: true });
+
+    return { open, showResult, onClose, close: () => dialog.close() };
 }

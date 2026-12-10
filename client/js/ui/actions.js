@@ -12,6 +12,7 @@ import { t, localName } from '../i18n.js';
 /** Actions in display order, with a short icon. */
 const ACTIONS = [
     { type: 'move', label: 'Move', icon: '➜' },
+    { type: 'relocate', label: 'Relocate', icon: '⇶' },
     { type: 'attack', label: 'Attack', icon: '⚔' },
     { type: 'strengthen', label: 'Strengthen', icon: '⛨' },
     { type: 'stack', label: 'Stack', icon: '⧉' },
@@ -61,7 +62,7 @@ export function renderActionBar(el, { unit, label: heading, own, states, mode, h
                 type: 'button',
                 class: `action${mode === type ? ' active' : ''}`,
                 disabled: !enabled,
-                'aria-pressed': ['move', 'attack', 'stack'].includes(type) ? String(mode === type) : null,
+                'aria-pressed': ['move', 'relocate', 'attack', 'stack'].includes(type) ? String(mode === type) : null,
                 title,
                 'aria-label': title,
                 onclick: () => onAction(type),

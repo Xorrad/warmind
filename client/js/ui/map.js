@@ -387,6 +387,16 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     let unitLayer = el('g', { class: 'units' });
     let targetLayer = el('g', { class: 'targets' });
     let effectLayer = el('g', { class: 'effects' });
+    /** The arrows of the attack the pointer is over (see probe). */
+    let probeLayer = el('g', { class: 'probe' });
+    /** For each province the selection can move to, relocate to or attack: where from, in whose colour. */
+    let attackFrom = new Map();
+    /** Animations over the units (battles, floating losses, gains). */
+    let fxLayer = el('g', { class: 'fx' });
+    /** Where each unit's counter stands (map units), to slide it when it moves. */
+    let placed = new Map();
+    /** And in which province (for the arrow of a move). */
+    let provinceOf = new Map();
     let focusTimer = null;
     /** The veil over the hovered province (see shade). */
     const hoverShade = el('path', { class: 'hover-shade' });
@@ -396,6 +406,10 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     let placeOf = new Map();
     /** The units on the map (for the tooltip). */
     let unitsShown = [];
+    /** @type {import('/engine/recruit.js').Training[]} */
+    let trainingShown = [];
+    /** The units cut off from supply (encirclement.js), marked on the map and in the tooltip. */
+    let encircledShown = new Set();
 
     // Terrain view toggle, with the zoom buttons
     const terrainToggle = document.createElement('button');
@@ -436,6 +450,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     function shade(id) {
         if (id === shaded) return;
         shaded = id;
+        probe(id);
         if (id === null || !paths.has(id)) hoverShade.removeAttribute('d');
         else hoverShade.setAttribute('d', paths.get(id).getAttribute('d'));
     }
@@ -443,13 +458,14 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         if (e.pointerType !== 'mouse' || !map || container.classList.contains('panning') || e.buttons) return hideTooltip();
         const counter = e.target.closest?.('[data-unit-id]');
         const unit = counter && unitsShown.find((u) => u.id === Number(counter.dataset.unitId));
-        const id = unit ? unit.province : e.target.dataset?.id === undefined ? null : Number(e.target.dataset.id);
+        const id = unit ? unit.province : provinceAt(e.target);
         if (id === null || !map.provinces[id] || map.provinces[id].terrain === 'range') return hideTooltip();
         if (id !== tooltipId) {
             tooltipId = id;
             shade(map.provinces[id].terrain === 'sea' ? null : id);
-            tooltip.replaceChildren(...tooltipContent(map, map.provinces[id], placeOf.get(id), unitsShown));
-            tooltip.hidden = false;
+            tooltip.replaceChildren(...tooltipContent(map, map.provinces[id], placeOf.get(id), unitsShown, trainingShown, encircledShown));
+            // (none over an attack being considered: its arrows show instead)
+            tooltip.hidden = attackFrom.get(id)?.kind === 'attack';
         }
         // Next to the pointer, kept inside the map
         const box = container.getBoundingClientRect();
@@ -460,6 +476,11 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         if (y + h > box.height - 8) y = e.clientY - box.top - h - 12;
         tooltip.style.transform = `translate(${Math.max(8, x)}px, ${Math.max(8, y)}px)`;
     });
+    /** The province under the pointer: a shape's, or a training counter's town. */
+    function provinceAt(target) {
+        const id = target.closest?.('[data-province]')?.dataset.province ?? target.dataset?.id;
+        return id === undefined ? null : Number(id);
+    }
     svg.addEventListener('pointerleave', hideTooltip);
     svg.addEventListener('pointerdown', hideTooltip);
 
@@ -469,7 +490,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             onUnitClick?.(Number(counter.dataset.unitId), e);
             return;
         }
-        const id = e.target.dataset?.id === undefined ? null : Number(e.target.dataset.id);
+        const id = provinceAt(e.target);
         // Clicking the selected province again deselects it; a mountain
         // range is not a place: clicking one deselects too
         select(id === selectedId || map?.provinces[id]?.terrain === 'range' ? null : id);
@@ -571,7 +592,12 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         overlayLayer.append(...lakeShapes(riversOf(map).lakes, places.isAbroad));
         targetLayer = el('g', { class: 'targets' });
         effectLayer = el('g', { class: 'effects' });
+        probeLayer = el('g', { class: 'probe' });
+        attackFrom = new Map();
         unitLayer = el('g', { class: 'units' });
+        fxLayer = el('g', { class: 'fx' });
+        placed = new Map();
+        provinceOf = new Map();
         const fade = edgeFade(map, foreign.ring);
         const content = el('g', { id: CONTENT_ID });
         borderLayer = el('g', { class: 'borders' });
@@ -622,9 +648,11 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
             targetLayer,
             effectLayer,
             unitLayer,
+            probeLayer,
+            fxLayer,
             fade.overlay,
         );
-        fade.defs.append(wavePattern(), rangeCross());
+        fade.defs.append(wavePattern(), rangeCross(), ...woodDefs());
         // Terrain icons (trees, mountains, hills, grass), fading out towards
         // the edges, clear of roads and settlements: only seen in the
         // terrain view, so drawn the first time it shows (they take time)
@@ -648,28 +676,56 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
 
     /**
      * Draw unit counters: a box in the owner's colour with the unit size and
-     * a strength bar, side by side when several share a province.
+     * a strength bar, side by side when several share a province. Battalions
+     * in training show after them: a faded, dashed counter per faction with
+     * how many arrive tomorrow.
      * @param {import('/engine/units.js').Unit[]} units
-     * @param {{ selectedIds?: number[], candidates?: number[] }} [state]
+     * Units in `motion` slide from where they stood, through the centres of
+     * the provinces on their way (its last one is where they stand now).
+     * `replay`: drawn by a replay holding the map (see hold). Returns the slides.
+     * `encircled`: ids of the units cut off from supply (ringed in red).
+     * @param {{ selectedIds?: number[], candidates?: number[], training?: import('/engine/recruit.js').Training[], motion?: Map<number, number[]>, encircled?: Set<number>, replay?: boolean }} [state]
+     * @returns {Animation[]}
      */
-    function renderUnits(units, { selectedIds = [], candidates = [] } = {}) {
-        if (!map) return;
+    function renderUnits(
+        units,
+        { selectedIds = [], candidates = [], training = [], motion = new Map(), encircled = new Set(), replay = false } = {},
+    ) {
+        // (while a replay holds the map, only its own drawing shows)
+        if (!map || (held && !replay)) return [];
         unitsShown = units;
+        trainingShown = training;
+        encircledShown = encircled;
         tooltipId = null; // (its troops may have changed)
         const byProvince = new Map();
         for (const u of units) byProvince.set(u.province, [...(byProvince.get(u.province) ?? []), u]);
+        // Battalions in training: one counter per faction and province
+        const recruits = new Map();
+        for (const x of training) {
+            const key = `${x.province}:${x.faction}`;
+            recruits.set(key, { ...x, count: (recruits.get(key)?.count ?? 0) + 1 });
+        }
+        for (const r of recruits.values()) byProvince.set(r.province, [...(byProvince.get(r.province) ?? []), { training: r }]);
         const counters = [];
         for (const [provinceId, here] of byProvince) {
             const p = map.provinces[provinceId];
             // Below the capital marker, centred on the province otherwise
             const [cx, cy] = [p.center[0], p.center[1] + (p.isCapital ? 18 : 0)];
+            // On the rows that stick out of the province the least (one row
+            // if it fits), under the capital marker, centred otherwise
+            const spots = counterSpots(p, here.length, cx, cy);
             here.forEach((u, i) => {
-                const x = cx + (i - (here.length - 1) / 2) * 30;
+                const [x, y] = spots[i];
+                if (u.training) {
+                    counters.push(trainingCounter(u.training, x, y));
+                    return;
+                }
                 const classes = [
                     'unit',
                     selectedIds.includes(u.id) && 'selected',
                     candidates.includes(u.id) && 'candidate',
                     !movesLeft(u) && 'spent',
+                    encircled.has(u.id) && 'encircled',
                 ]
                     .filter(Boolean)
                     .join(' ');
@@ -678,9 +734,11 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                 const color = map.factions[u.faction].color;
                 const g = el('g', {
                     class: classes,
-                    transform: `translate(${x},${cy})`,
+                    transform: `translate(${x},${y})`,
                     'data-unit-id': u.id,
-                    'aria-label': `${localName(u.name)} (${translate(map.factions[u.faction].name)}): ${tn(count, '{n} battalion', '{n} battalions')}, ${translate('strength {n}%', { n: u.strength })}${movesLeft(u) ? '' : `, ${translate('already moved today')}`}`,
+                    'data-x': x,
+                    'data-y': y,
+                    'aria-label': `${localName(u.name)} (${translate(map.factions[u.faction].name)}): ${tn(count, '{n} battalion', '{n} battalions')}, ${translate('strength {n}%', { n: u.strength })}${movesLeft(u) ? '' : `, ${translate('already moved today')}`}${encircled.has(u.id) ? `, ${translate('encircled')}` : ''}`,
                 });
                 // A NATO unit symbol: the frame in the faction's colour with
                 // the infantry cross, its echelon above (II to XXXX, by its
@@ -694,30 +752,314 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                     el('rect', { class: 'unit-bar-bg', x: -13, y: 10.5, width: 26, height: 2.5 }),
                     el('rect', { class: 'unit-bar', x: -13, y: 10.5, width: (26 * u.strength) / 100, height: 2.5 }),
                 );
+                // Cut off from supply: a red ring closing round the counter
+                if (encircled.has(u.id)) g.prepend(el('rect', { class: 'unit-pocket', x: -17, y: -13, width: 34, height: 30, rx: 6 }));
                 counters.push(g);
             });
         }
         unitLayer.replaceChildren(...counters);
+        // Slide the units that moved, from where they stood
+        const before = placed;
+        const movedFrom = provinceOf;
+        provinceOf = new Map(units.map((u) => [u.id, u.province]));
+        placed = new Map(
+            counters.filter((g) => g.dataset.unitId).map((g) => [Number(g.dataset.unitId), [Number(g.dataset.x), Number(g.dataset.y)]]),
+        );
+        if (calm()) return [];
+        const slides = [];
+        for (const [id, path] of motion) {
+            const [from, to] = [before.get(id), placed.get(id)];
+            if (!from || !to) continue;
+            const stops = [from, ...path.slice(0, -1).map((p) => map.provinces[p].center), to];
+            const duration = 300 + 260 * (stops.length - 1);
+            slides.push(
+                counterOf(id).animate(
+                    stops.map(([x, y]) => ({ transform: `translate(${x}px, ${y}px)` })),
+                    { duration, easing: 'ease-in-out' },
+                ),
+            );
+            // An arrow from where it came from, fading once it is there
+            const unit = units.find((u) => u.id === id);
+            const origin = movedFrom.get(id);
+            if (unit && origin !== undefined && origin !== unit.province) {
+                const arrow = woodArrow(
+                    map.provinces[origin].center,
+                    map.provinces[unit.province].center,
+                    map.factions[unit.faction].color,
+                    'move',
+                );
+                fxLayer.prepend(arrow);
+                const fade = arrow.animate([{ opacity: 0.9 }, { opacity: 0.9, offset: 0.6 }, { opacity: 0 }], { duration: duration + 900 });
+                fade.finished.then(
+                    () => arrow.remove(),
+                    () => arrow.remove(),
+                );
+            }
+        }
+        return slides;
+    }
+
+    /**
+     * Hold the map for a replay (app.js): until released, the units and
+     * colours change only with `replay: true`.
+     */
+    let held = false;
+    function hold(on) {
+        held = on;
+    }
+
+    /** The counter of a unit on the map, if shown. */
+    const counterOf = (id) => unitLayer.querySelector(`[data-unit-id="${id}"]`);
+    /** Where a unit's counter stands. */
+    const spotOf = (g) => [Number(g.dataset.x), Number(g.dataset.y)];
+    /** Users asking for less motion get the outcome without the animation. */
+    const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    /** A text rising from (x, y) and fading, in the fx layer (kind: its class). */
+    function floatText(x, y, text, kind, delay = 0) {
+        const label = el('text', { class: `fx-text ${kind}`, x, y });
+        label.textContent = text;
+        fxLayer.append(label);
+        const a = label.animate(
+            [
+                { transform: 'translateY(4px)', opacity: 0 },
+                { transform: 'translateY(0)', opacity: 1, offset: 0.15 },
+                { transform: 'translateY(-4px)', opacity: 1, offset: 0.7 },
+                { transform: 'translateY(-14px)', opacity: 0 },
+            ],
+            { duration: 1500, delay, easing: 'ease-out', fill: 'backwards' },
+        );
+        a.finished.then(
+            () => label.remove(),
+            () => label.remove(),
+        );
+        return a;
+    }
+
+    /** Resupplied: the counter swells for a moment, its gain rising above it. */
+    function pulse(unitId, text) {
+        const g = counterOf(unitId);
+        if (!g || calm()) return;
+        const [x, y] = spotOf(g);
+        g.animate(
+            [
+                { transform: `translate(${x}px, ${y}px) scale(1)` },
+                { transform: `translate(${x}px, ${y}px) scale(1.3)` },
+                { transform: `translate(${x}px, ${y}px) scale(1)` },
+            ],
+            { duration: 550, easing: 'ease-out' },
+        );
+        if (text) floatText(x, y - 18, text, 'gain');
+    }
+
+    /** A rising label over a province (reinforcements in the daily recap). */
+    function announce(provinceId, text, kind = 'gain') {
+        const [x, y] = map.provinces[provinceId].center;
+        return floatText(x, y - 22, text, kind);
+    }
+
+    /**
+     * Play a battle on the map, over its outcome (the units and owners are
+     * already the new ones): arrows from the attackers' provinces, the
+     * attackers lunging in (into the province when it fell), a clash, the
+     * losses rising over each side, the result stamped on the province, which
+     * takes its new colour. finish() jumps to the end.
+     * @param {import('/engine/combat.js').BattleReport} r
+     * @returns {{ finished: Promise<void>, finish: () => void }}
+     */
+    function playBattle(r) {
+        if (calm()) return { finished: Promise.resolve(), finish() {} };
+        const anims = [];
+        const target = map.provinces[r.province];
+        const [tx, ty] = target.center;
+        const attacker = map.factions[r.attackerFaction];
+        const path = paths.get(r.province);
+        const flash = r.captured ? 'flash-captured' : 'flash-held';
+        const group = el('g', { class: 'fx-battle', style: `--arrow-color:${attacker.color}` });
+        fxLayer.append(group);
+
+        // Arrows pushed out from each attacking province
+        const origins = [...new Set(r.attackers.map((o) => o.before.province))].filter((id) => id !== r.province);
+        for (const from of origins) {
+            const arrow = woodArrow(map.provinces[from].center, target.center, attacker.color);
+            group.append(arrow);
+            anims.push(
+                arrow.firstChild.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], {
+                    duration: 450,
+                    easing: 'ease-in',
+                    fill: 'backwards',
+                }),
+                arrow.animate([{ opacity: 1 }, { opacity: 1 }], { duration: BATTLE_LENGTH }),
+            );
+        }
+
+        // The attackers lunge: into the province (it fell), or there and back
+        for (const o of r.attackers) {
+            const g = o.after && counterOf(o.id);
+            if (!g) continue;
+            const [x, y] = spotOf(g);
+            const [ox, oy] = map.provinces[o.before.province].center;
+            const [dx, dy] = [tx - ox, ty - oy];
+            const at = (k) => ({ transform: `translate(${x + dx * k}px, ${y + dy * k}px)` });
+            anims.push(
+                r.captured && o.after.province === r.province
+                    ? g.animate([at(-1), at(-1), at(0)], { duration: 1000, delay: 150, easing: 'ease-in-out', fill: 'backwards' })
+                    : g.animate([at(0), at(0.42), at(0)], { duration: 700, delay: 150, easing: 'ease-in-out' }),
+            );
+        }
+        // Beaten defenders fall back to where they retreated
+        for (const o of r.defenders) {
+            const g = o.after && o.retreatedTo !== undefined && counterOf(o.id);
+            if (!g) continue;
+            const [x, y] = spotOf(g);
+            const [rx, ry] = map.provinces[o.retreatedTo].center;
+            const at = (k) => ({ transform: `translate(${x + (tx - rx) * k}px, ${y + (ty - ry) * k}px)` });
+            anims.push(g.animate([at(1), at(1), at(0)], { duration: 1000, delay: 300, easing: 'ease-out', fill: 'backwards' }));
+        }
+
+        // The clash
+        const burst = el('g', { class: 'fx-clash', transform: `translate(${tx},${ty})` });
+        const inner = el('g');
+        const swords = el('text', { class: 'fx-swords', x: 0, y: 4 });
+        swords.textContent = '⚔';
+        inner.append(el('path', { d: clashPath() }), swords);
+        burst.append(inner);
+        group.append(burst);
+        anims.push(
+            inner.animate(
+                [
+                    { transform: 'scale(0.2)', opacity: 0 },
+                    { transform: 'scale(1.15)', opacity: 1, offset: 0.3 },
+                    { transform: 'scale(1)', opacity: 1, offset: 0.7 },
+                    { transform: 'scale(1.3)', opacity: 0 },
+                ],
+                { duration: 900, delay: 450, easing: 'ease-out', fill: 'both' },
+            ),
+        );
+
+        // The losses over each side, and the result on the province
+        const lossOf = (outcomes) => {
+            const lost = outcomes.filter((o) => !o.after).length;
+            const left = outcomes.filter((o) => o.after);
+            const drop = left.length ? Math.round(left.reduce((n, o) => n + o.before.strength - o.after.strength, 0) / left.length) : 0;
+            return [drop > 0 && `−${drop}%`, lost && `✕${lost > 1 ? lost : ''}`].filter(Boolean).join(' ');
+        };
+        for (const from of origins) {
+            const text = lossOf(r.attackers.filter((o) => o.before.province === from));
+            const [x, y] = map.provinces[from].center;
+            if (text) anims.push(floatText(x, y - 20, text, 'loss', 750));
+        }
+        const defence = r.unopposed ? '' : lossOf(r.defenders);
+        if (defence) anims.push(floatText(tx, ty + 30, defence, 'loss', 850));
+        const stamp = el('text', { class: `fx-stamp ${r.captured ? 'captured' : 'held'}`, x: tx, y: ty - 26 });
+        stamp.textContent = translate(r.captured ? 'Captured' : r.winner === 'attacker' ? 'Held' : 'Repelled');
+        group.append(stamp);
+        anims.push(
+            stamp.animate(
+                [
+                    { transform: 'scale(1.8)', opacity: 0 },
+                    { transform: 'scale(1)', opacity: 1, offset: 0.12 },
+                    { transform: 'scale(1)', opacity: 1, offset: 0.85 },
+                    { transform: 'scale(1)', opacity: 0 },
+                ],
+                { duration: 1500, delay: 900, easing: 'ease-out', fill: 'both' },
+            ),
+        );
+
+        // The province: lit while it is fought over, its new colour once taken
+        path?.classList.add(flash);
+        if (path && r.captured && mode === 'political') {
+            const was = atlasInk(map.factions[r.defenderFaction]?.color ?? attacker.color);
+            anims.push(
+                path.animate([{ fill: was }, { fill: path.getAttribute('fill') }], { duration: 500, delay: 1000, fill: 'backwards' }),
+            );
+        }
+
+        // Over once every part has played, or at the latest after the
+        // longest (a counter redrawn meanwhile takes its animation away)
+        let done;
+        const finished = new Promise((resolve) => (done = resolve));
+        let over = false;
+        const end = () => {
+            if (over) return;
+            over = true;
+            clearTimeout(timer);
+            group.remove();
+            path?.classList.remove(flash);
+            done();
+        };
+        const timer = setTimeout(end, BATTLE_LENGTH + 200);
+        Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(end);
+        return {
+            finished,
+            finish() {
+                for (const a of anims) a.finish();
+                end();
+            },
+        };
+    }
+
+    /** Bring a province into view (when zoomed in). */
+    function reveal(provinceId) {
+        frame.reveal(map.provinces[provinceId].center);
+    }
+
+    /** A faded, dashed counter: `count` battalions of a faction training in a town. */
+    function trainingCounter({ faction, province, count }, x, y) {
+        const label = tn(count, '{n} battalion in training, arriving tomorrow', '{n} battalions in training, arriving tomorrow');
+        const g = el('g', {
+            class: 'unit unit-training',
+            transform: `translate(${x},${y})`,
+            'data-province': province,
+            role: 'img',
+            'aria-label': `${translate(map.factions[faction].name)}: ${label}`,
+        });
+        const text = el('text', { class: 'unit-training-count', x: 0, y: 3.5 });
+        text.textContent = `+${count}`;
+        g.append(el('rect', { class: 'unit-box', x: -13, y: -9, width: 26, height: 18, fill: map.factions[faction].color }), text);
+        return g;
     }
 
     /**
      * Mark the provinces the selected unit can move to (dashed ink) or attack
      * (red), each with a short label (cost, win chance).
-     * @param {{ province: number, kind: 'move'|'attack', label: string, affordable: boolean }[]} targets
+     * A target's arrows (from: the provinces the units would come from, in
+     * color) show while the pointer is over it.
+     * @param {{ province: number, kind: 'move'|'attack'|'relocate', label: string, affordable: boolean, from?: number[], color?: string }[]} targets
      */
     function showTargets(targets) {
-        for (const path of paths.values()) path.classList.remove('move-target', 'attack-target', 'unaffordable');
+        for (const path of paths.values()) path.classList.remove('move-target', 'attack-target', 'relocate-target', 'unaffordable');
+        const veils = [];
         const labels = [];
+        attackFrom = new Map();
         for (const t of targets) {
             const path = paths.get(t.province);
             path.classList.add(`${t.kind}-target`);
             if (!t.affordable) path.classList.add('unaffordable');
+            // A veil of the order's colour over the province, its outline marching
+            veils.push(el('path', { class: `target-veil ${t.kind}${t.affordable ? '' : ' unaffordable'}`, d: path.getAttribute('d') }));
             const [x, y] = map.provinces[t.province].center;
             const label = el('text', { class: `target-label ${t.kind}${t.affordable ? '' : ' unaffordable'}`, x, y: y - 16 });
             label.textContent = t.label;
             labels.push(label);
+            if (t.from?.length) attackFrom.set(t.province, { from: t.from, color: t.color, kind: t.kind });
         }
-        targetLayer.replaceChildren(...labels);
+        targetLayer.replaceChildren(...veils, ...labels);
+        probe(shaded);
+    }
+
+    /** Over a province the selection can go to or attack: its arrows, from each province the units would come from. */
+    function probe(id) {
+        const attack = id === null ? null : attackFrom.get(id);
+        if (!attack) {
+            if (probeLayer.firstChild) probeLayer.replaceChildren();
+            return;
+        }
+        probeLayer.replaceChildren(
+            ...attack.from
+                .filter((from) => from !== id)
+                .map((from) => woodArrow(map.provinces[from].center, map.provinces[id].center, attack.color, `preview ${attack.kind}`)),
+        );
     }
 
     /**
@@ -731,23 +1073,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         const shapes = [];
         for (const e of events) {
             paths.get(e.province)?.classList.add(e.captured ? 'flash-captured' : 'flash-held');
-            const [tx, ty] = map.provinces[e.province].center;
             for (const from of e.from) {
-                if (from === e.province) continue;
-                const [fx, fy] = map.provinces[from].center;
-                const len = Math.hypot(tx - fx, ty - fy) || 1;
-                const [ux, uy] = [(tx - fx) / len, (ty - fy) / len];
-                // Stop short of both centres, end with an arrowhead
-                const [sx, sy] = [fx + ux * 10, fy + uy * 10];
-                const [ex, ey] = [tx - ux * 14, ty - uy * 14];
-                const head = [
-                    [ex + ux * 10, ey + uy * 10],
-                    [ex - uy * 7, ey + ux * 7],
-                    [ex + uy * 7, ey - ux * 7],
-                ];
-                const g = el('g', { class: 'attack-arrow', style: `--arrow-color:${e.color}` });
-                g.append(el('line', { x1: sx, y1: sy, x2: ex, y2: ey }), el('polygon', { points: head.map((p) => p.join(',')).join(' ') }));
-                shapes.push(g);
+                if (from !== e.province) shapes.push(woodArrow(map.provinces[from].center, map.provinces[e.province].center, e.color));
             }
         }
         effectLayer.replaceChildren(...shapes);
@@ -773,7 +1100,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     }
 
     /** Recolour provinces after their owners changed (captures). */
-    function recolor(newMap) {
+    function recolor(newMap, { replay = false } = {}) {
+        if (held && !replay) return;
         map = newMap;
         for (const p of map.provinces) paths.get(p.id).setAttribute('fill', fillFor(p));
         // A province changing hands changes which borders are internal
@@ -869,7 +1197,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         path.parentNode.append(path); // bring to front so the outline is fully visible
         // A range's mountains stay on top of it
         if (mountainsOf.has(path)) path.parentNode.append(mountainsOf.get(path));
-        for (const n of province.neighbours) paths.get(n).classList.add('neighbour');
+        // (mountain ranges are not places: never lit)
+        for (const n of province.neighbours) if (map.provinces[n].terrain !== 'range') paths.get(n).classList.add('neighbour');
         onSelect?.(province);
     }
 
@@ -879,6 +1208,11 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
         showTargets,
         highlight,
         clearHighlight,
+        playBattle,
+        hold,
+        pulse,
+        announce,
+        reveal,
         focus,
         recolor,
         setMode,
@@ -911,8 +1245,10 @@ function swatch(color) {
  * @param {import('/engine/mapgen.js').Province} p
  * @param {{ kind: string, name: string }|undefined} place
  * @param {import('/engine/units.js').Unit[]} units
+ * @param {import('/engine/recruit.js').Training[]} [training]
+ * @param {Set<number>} [encircled] Ids of the units cut off from supply.
  */
-function tooltipContent(map, p, place, units) {
+function tooltipContent(map, p, place, units, training = [], encircled = new Set()) {
     const head = html('div', 'tip-head');
     head.append(html('strong', 'tip-name', p.name), html('span', 'tip-terrain', translate(TERRAINS[p.terrain].label)));
     const out = [head];
@@ -937,8 +1273,11 @@ function tooltipContent(map, p, place, units) {
     }
     if (!TERRAINS[p.terrain].passable) return out;
     const here = units.filter((u) => u.province === p.id);
+    // Battalions in training here, by faction
+    const recruits = new Map();
+    for (const x of training) if (x.province === p.id) recruits.set(x.faction, (recruits.get(x.faction) ?? 0) + 1);
     const troops = html('div', 'tip-troops');
-    if (!here.length) troops.append(html('span', 'tip-none', translate('No troops')));
+    if (!here.length && !recruits.size) troops.append(html('span', 'tip-none', translate('No troops')));
     else {
         const total = here.reduce((n, u) => n + battalionCount(u), 0);
         troops.append(
@@ -951,11 +1290,144 @@ function tooltipContent(map, p, place, units) {
                 html('span', 'tip-unit-name', localName(u.name)),
                 html('span', 'tip-unit-stats', `${echelonOf(u).mark} · ${u.strength}%${movesLeft(u) ? '' : ` · ${translate('moved')}`}`),
             );
+            if (encircled.has(u.id)) row.append(html('span', 'tip-encircled', translate('encircled')));
             troops.append(row);
         }
     }
+    for (const [faction, count] of recruits) {
+        const row = html('div', 'tip-unit tip-training');
+        row.append(
+            swatch(map.factions[faction].color),
+            html(
+                'span',
+                'tip-unit-name',
+                tn(count, '{n} battalion in training, arriving tomorrow', '{n} battalions in training, arriving tomorrow'),
+            ),
+        );
+        troops.append(row);
+    }
     out.push(troops);
     return out;
+}
+
+/**
+ * An attack arrow as a painted wooden piece from a war game: a block in
+ * the attacker's colour with the wood's grain along it, bevelled (lighter
+ * on one side, darker on the other), dark-edged, with a shadow. From one
+ * province's centre to another's, short of both. Its piece is the
+ * group's first child, drawn along +x (to reveal it from the tail).
+ * @param {[number, number]} from
+ * @param {[number, number]} to
+ * @param {string} color
+ * @param {string} [extra] More classes (preview).
+ */
+function woodArrow([fx, fy], [tx, ty], color, extra = '') {
+    const distance = Math.hypot(tx - fx, ty - fy) || 1;
+    const length = Math.max(12, distance - 24);
+    const [ux, uy] = [(tx - fx) / distance, (ty - fy) / distance];
+    const angle = (Math.atan2(uy, ux) * 180) / Math.PI;
+    const g = el('g', { class: `attack-arrow ${extra}`.trim(), transform: `translate(${fx + ux * 10},${fy + uy * 10}) rotate(${angle})` });
+    // (the tail a little narrower than the shaft, the head 22 units wide)
+    const head = Math.min(16, length * 0.6);
+    const shape = [
+        [0, -3.6],
+        [length - head, -4.6],
+        [length - head - 2, -11],
+        [length, 0],
+        [length - head - 2, 11],
+        [length - head, 4.6],
+        [0, 3.6],
+    ]
+        .map(([x, y]) => `${x.toFixed(1)},${y}`)
+        .join(' ');
+    const piece = el('g', { class: 'arrow-piece' });
+    piece.append(
+        el('polygon', { class: 'arrow-paint', points: shape, fill: color }),
+        el('polygon', { class: 'arrow-grain', points: shape, fill: `url(#${CONTENT_ID}-wood-grain)` }),
+        el('polygon', { class: 'arrow-bevel', points: shape, fill: `url(#${CONTENT_ID}-wood-bevel)` }),
+    );
+    g.append(piece);
+    return g;
+}
+
+/** The wood of the arrows: grain lines along x, and a bevel across. */
+function woodDefs() {
+    const grain = el('pattern', { id: `${CONTENT_ID}-wood-grain`, width: 34, height: 7, patternUnits: 'userSpaceOnUse' });
+    grain.append(
+        el('path', { d: 'M0,1.6q8.5,-1 17,0t17,0', class: 'grain-line' }),
+        el('path', { d: 'M0,4.4q8.5,0.9 17,0t17,0', class: 'grain-line faint' }),
+        el('path', { d: 'M5,6.2q6,-0.8 12,-0.2', class: 'grain-line faint' }),
+    );
+    const bevel = el('linearGradient', { id: `${CONTENT_ID}-wood-bevel`, x1: 0, y1: 0, x2: 0, y2: 1 });
+    bevel.append(
+        el('stop', { offset: '0', 'stop-color': '#fff', 'stop-opacity': '0.6' }),
+        el('stop', { offset: '0.35', 'stop-color': '#fff', 'stop-opacity': '0.05' }),
+        el('stop', { offset: '0.7', 'stop-color': '#000', 'stop-opacity': '0.05' }),
+        el('stop', { offset: '1', 'stop-color': '#000', 'stop-opacity': '0.45' }),
+    );
+    return [grain, bevel];
+}
+
+/** How long a battle plays on the map (ms): its stamp is the last to go. */
+const BATTLE_LENGTH = 2400;
+
+/** The clash mark of a battle: a jagged burst around (0, 0). */
+function clashPath() {
+    const points = [];
+    for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const r = i % 2 ? 9 : 19;
+        points.push(`${(Math.cos(a) * r).toFixed(1)},${(Math.sin(a) * r).toFixed(1)}`);
+    }
+    return `M${points.join('L')}Z`;
+}
+
+/** The distance between two unit counters, side by side or one above the other. */
+const COUNTER_STEP = 30;
+const ROW_STEP = 31;
+
+/**
+ * Where `n` unit counters go in province p, around (cx, cy): in the rows
+ * whose counters stick out of the province the least (points of each
+ * counter outside it), the widest of those; rows evened out, the last one
+ * centred. Under the capital marker the rows go down, elsewhere they are
+ * centred on cy.
+ * @returns {[number, number][]}
+ */
+function counterSpots(p, n, cx, cy) {
+    const layout = (perRow) => {
+        const rows = Math.ceil(n / perRow);
+        const top = p.isCapital ? cy : cy - ((rows - 1) * ROW_STEP) / 2;
+        return Array.from({ length: n }, (_, i) => {
+            const [row, col] = [Math.floor(i / perRow), i % perRow];
+            const inRow = Math.min(perRow, n - row * perRow);
+            return [cx + (col - (inRow - 1) / 2) * COUNTER_STEP, top + row * ROW_STEP];
+        });
+    };
+    // (each counter: its corners and the middle of its sides, echelon to bar)
+    const probes = [-13, 0, 13].flatMap((dx) => [-13, 0, 13].map((dy) => [dx, dy]));
+    const outside = (spots) =>
+        spots.reduce((sum, [x, y]) => sum + probes.filter(([dx, dy]) => !insidePolygon(p.polygon, x + dx, y + dy)).length, 0);
+    let best = null;
+    for (let rows = 1; rows <= n; rows++) {
+        const perRow = Math.ceil(n / rows);
+        if (rows > 1 && perRow === Math.ceil(n / (rows - 1))) continue;
+        const spots = layout(perRow);
+        const score = outside(spots);
+        if (!best || score < best.score) best = { spots, score };
+        if (score === 0) break;
+    }
+    return best.spots;
+}
+
+/** Whether (x, y) is inside the polygon (even-odd rule). */
+function insidePolygon(polygon, x, y) {
+    let inside = false;
+    polygon.forEach((a, i) => {
+        const b = polygon[(i + 1) % polygon.length];
+        if (a[1] > y !== b[1] > y && x < a[0] + ((y - a[1]) / (b[1] - a[1])) * (b[0] - a[0])) inside = !inside;
+    });
+    return inside;
 }
 
 /** Terrain toggle icon: a mountain, a hill and a wave, in ink. */

@@ -5,8 +5,9 @@
  * action goes through validateAction() (is it allowed, what does it cost)
  * before applyAction() changes the campaign. Both are pure.
  *
- * Supported: move, attack, strengthen, stack, split. Relocate and
- * ceasefire come with diplomacy.
+ * Supported: move, attack, strengthen, stack, split, relocate ({ type:
+ * 'relocate', unitId, to }: along roads, see roads.js), recruit ({ type:
+ * 'recruit', province }: see recruit.js).
  *
  * Rivers: moving or attacking across a river (rivers.js) where no road
  * bridges it (settlements.js) costs ACTION_COSTS.riverCrossing times as
@@ -19,6 +20,8 @@ import { resolveBattle } from './combat.js';
 import { createRng } from './rng.js';
 import { riverBetween } from './rivers.js';
 import { bridgeBetween } from './settlements.js';
+import { recruit, recruitCost, recruitError } from './recruit.js';
+import { relocateTargets } from './roads.js';
 
 /**
  * Whether units may enter or be stationed in a province. Impassable
@@ -51,6 +54,7 @@ export function canMove(map, fromId, toId) {
  *   | { type: 'strengthen', unitId: number }
  *   | { type: 'stack', unitId: number, otherIds: number[] }  (or one `otherId`)
  *   | { type: 'split', unitId: number }
+ *   | { type: 'relocate', unitId: number, to: number }
  *   | { type: 'attack', unitIds: number[], to: number }} Action
  *
  * An attack can also be written { type: 'attack', unitId, to } for a single
@@ -140,6 +144,13 @@ export function validateAction(campaign, map, { faction, balance, ceasefire }, a
         if (ceasefire) return { ok: false, reason: 'No attacks during the ceasefire.' };
         return validateAttack(campaign, map, { faction, balance }, action);
     }
+    if (action.type === 'recruit') {
+        const problem = recruitError(campaign, map, faction, action.province);
+        if (problem) return { ok: false, reason: problem };
+        const cost = recruitCost(campaign, faction);
+        if (cost > balance) return { ok: false, cost, reason: `Needs ${cost} AP, you have ${balance}.` };
+        return { ok: true, cost };
+    }
     const unit = campaign.units.find((u) => u.id === action.unitId);
     if (!unit) return { ok: false, reason: 'This unit no longer exists.' };
     if (unit.faction !== faction) return { ok: false, reason: 'This unit belongs to another faction.' };
@@ -156,6 +167,15 @@ export function validateAction(campaign, map, { faction, balance, ceasefire }, a
                 return { ok: false, reason: `${to.name} is held by another faction: it has to be attacked.` };
             if (!movesLeft(unit)) return { ok: false, reason: `${unit.name} has already moved today.` };
             cost = moveCost(map, unit.province, to);
+            break;
+        }
+        case 'relocate': {
+            const to = map.provinces[action.to];
+            if (!to || to.id === unit.province) return { ok: false, reason: 'Pick a province to relocate to.' };
+            if (!movesLeft(unit)) return { ok: false, reason: `${unit.name} has already moved today.` };
+            if (!relocateTargets(campaign, map, unit.id).some((x) => x.province === to.id))
+                return { ok: false, reason: `No road of yours leads to ${to.name} from here.` };
+            cost = ACTION_COSTS.relocate;
             break;
         }
         case 'strengthen':
@@ -204,6 +224,8 @@ export function applyAction(campaign, action, map) {
     switch (action.type) {
         case 'move':
             return { ...campaign, units: replace({ ...unit, province: action.to, movesUsed: (unit.movesUsed ?? 0) + 1 }) };
+        case 'relocate':
+            return { ...campaign, units: replace({ ...unit, province: action.to, movesUsed: (unit.movesUsed ?? 0) + 1 }) };
         case 'strengthen':
             return { ...campaign, units: replace(strengthenUnit(unit)) };
         case 'stack':
@@ -222,6 +244,8 @@ export function applyAction(campaign, action, map) {
         }
         case 'split':
             return splitUnit(campaign, unit.id);
+        case 'recruit':
+            return recruit(campaign, ownerOf(campaign, map, action.province), action.province);
         default:
             throw new Error(`Cannot apply action "${action.type}".`);
     }

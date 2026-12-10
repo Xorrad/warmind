@@ -17,14 +17,17 @@
  * engine's validateAction() and spends action points from the ledger.
  */
 
-import { TERRAINS, UNITS, ACTION_COSTS } from '/engine/config.js';
+import { TERRAINS, UNITS, ACTION_COSTS, RECRUIT, ENCIRCLEMENT } from '/engine/config.js';
 import { validateAction, applyAction, moveTargets, attackTargets, attackCost, attackCostFor, possibleAttackers } from '/engine/actions.js';
 import { unitsIn, movesLeft, battalionCount, echelonOf } from '/engine/units.js';
 import { battleForces, winChance } from '/engine/combat.js';
+import { relocateTargets } from '/engine/roads.js';
+import { encircledUnits } from '/engine/encirclement.js';
 import { renderActionBar } from './ui/actions.js';
 import { h } from './ui/dom.js';
 import { t, tn, translateMessage, localName } from './i18n.js';
 import { isCeasefireDay } from '/engine/ceasefire.js';
+import { recruitProvinces, recruitCost, isDrilling } from '/engine/recruit.js';
 import { dayKey } from '/engine/tasks.js';
 import { now } from './clock.js';
 import { playSelect, playMove, playStack, playResupply, playRefused, playBattle, playKey } from './ui/sound.js';
@@ -107,6 +110,20 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         return [...byProvince.values()];
     }
 
+    /** Provinces the selection can relocate to by road, with the units that can and their way there. */
+    function groupRelocates(units) {
+        const byProvince = new Map();
+        for (const u of units) {
+            for (const { province: id, path } of relocateTargets(campaign(), getMap(), u.id)) {
+                const entry = byProvince.get(id) ?? { province: id, units: [], paths: new Map() };
+                entry.units.push(u.id);
+                entry.paths.set(u.id, path);
+                byProvince.set(id, entry);
+            }
+        }
+        return [...byProvince.values()];
+    }
+
     /** Provinces the selection can attack, with the selected units next to each. */
     function groupAttacks(units) {
         const byProvince = new Map();
@@ -151,6 +168,14 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                 }
               : { ok: false, reason: t('No province of yours next to the selection.') };
 
+        const relocateCost = ACTION_COSTS.relocate;
+        const relocates = groupRelocates(units);
+        const relocate = !rested
+            ? { ok: false, reason: tired }
+            : relocates.length
+              ? { ok: relocateCost <= balance, cost: String(relocateCost), reason: needs(relocateCost) }
+              : { ok: false, reason: t('No medium road or highway of yours leads further from here.') };
+
         const attack = ceasefire()
             ? { ok: false, reason: t('No attacks during the ceasefire.') }
             : !rested
@@ -194,7 +219,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
 
         const split =
             units.length > 1 ? { ok: false, reason: t('Select a single unit to split it.') } : check({ type: 'split', unitId: primary.id });
-        return { move, attack, strengthen, stack, split };
+        return { move, relocate, attack, strengthen, stack, split };
     }
 
     /**
@@ -222,14 +247,20 @@ export function createGameController({ view, store, getMap, info, actionBar, not
     function runAll(actions, message) {
         let spent = 0;
         let done = 0;
-        for (const action of actions) {
-            const cost = run(action);
-            if (cost === false) break;
-            spent += cost;
-            done++;
+        // (no redraw for each saved order: the caller redraws once, with the moves)
+        quiet = true;
+        try {
+            for (const action of actions) {
+                const cost = run(action);
+                if (cost === false) break;
+                spent += cost;
+                done++;
+            }
+        } finally {
+            quiet = false;
         }
         if (done) {
-            ({ move: playMove, strengthen: playResupply, stack: playStack, split: playStack })[actions[0].type]?.();
+            ({ move: playMove, relocate: playMove, strengthen: playResupply, stack: playStack, split: playStack })[actions[0].type]?.();
             say(`${message(done)} (−${spent} AP)`, 'success');
         }
         return done;
@@ -266,6 +297,11 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                         'error',
                     );
                 battle.showResult(r, map);
+                // Once the report is closed, the battle plays on the map
+                battle.onClose(() => {
+                    view.reveal(r.province);
+                    view.playBattle(r);
+                });
             }
             refresh();
         });
@@ -290,17 +326,24 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         const [primary] = units;
         switch (type) {
             case 'move':
+            case 'relocate':
             case 'attack':
                 playKey();
                 mode = mode === type ? 'orders' : type;
                 break;
             case 'strengthen': {
                 const todo = units.filter((u) => u.strength < UNITS.maxStrength);
-                runAll(
+                const done = runAll(
                     todo.map((u) => ({ type, unitId: u.id })),
                     (n) => (n === 1 ? t('{unit} resupplied', { unit: localName(todo[0].name) }) : t('{n} units resupplied', { n })),
                 );
-                break;
+                refresh();
+                // Each resupplied counter swells, its gain rising above it
+                for (const u of todo.slice(0, done)) {
+                    const gain = (unitById(u.id)?.strength ?? u.strength) - u.strength;
+                    view.pulse(u.id, gain > 0 ? `+${gain}%` : '');
+                }
+                return;
             }
             case 'split':
                 runAll([{ type, unitId: primary.id }], () =>
@@ -428,14 +471,31 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                 const move = groupMoves(own).find((m) => m.province === p.id);
                 if (move) {
                     clearOutline();
-                    runAll(
+                    const done = runAll(
                         move.units.map((id) => ({ type: 'move', unitId: id, to: p.id })),
                         (n) =>
                             n === 1
                                 ? t('{unit} moved to {province}', { unit: localName(unitById(move.units[0]).name), province: p.name })
                                 : t('{n} units moved to {province}', { n, province: p.name }),
                     );
-                    refresh();
+                    refresh({ motion: new Map(move.units.slice(0, done).map((id) => [id, [p.id]])) });
+                    return;
+                }
+            }
+            if (mode === 'relocate') {
+                const trip = groupRelocates(own).find((m) => m.province === p.id);
+                if (trip) {
+                    clearOutline();
+                    const name = localName(unitById(trip.units[0]).name);
+                    const done = runAll(
+                        trip.units.map((id) => ({ type: 'relocate', unitId: id, to: p.id })),
+                        (n) =>
+                            n === 1
+                                ? t('{unit} relocated to {province} by road', { unit: name, province: p.name })
+                                : t('{n} units relocated to {province} by road', { n, province: p.name }),
+                    );
+                    mode = 'orders';
+                    refresh({ motion: new Map(trip.units.slice(0, done).map((id) => [id, trip.paths.get(id)])) });
                     return;
                 }
             }
@@ -460,7 +520,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
 
     /** Escape: leave a narrowed mode, then drop the selection, then the province. */
     function clear() {
-        if (mode === 'stack' || mode === 'move' || mode === 'attack') mode = 'orders';
+        if (mode === 'stack' || mode === 'move' || mode === 'relocate' || mode === 'attack') mode = 'orders';
         else if (selection.length) {
             selection = [];
             mode = null;
@@ -473,7 +533,12 @@ export function createGameController({ view, store, getMap, info, actionBar, not
 
     /* ---------- Rendering ---------- */
 
-    function refresh() {
+    /** While orders run (runAll): the redraws wait for the one after them. */
+    let quiet = false;
+
+    /** Redraw; units in `motion` slide along their way (see map.js renderUnits). */
+    function refresh({ motion } = {}) {
+        if (quiet) return;
         const map = getMap();
         const c = campaign();
         if (!map || !c) return;
@@ -489,13 +554,21 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                       .filter((u) => u.id !== primary.id && u.faction === primary.faction)
                       .map((u) => u.id)
                 : [];
-        view.renderUnits(c.units, { selectedIds: selection, candidates });
+        const encircled = encircledUnits(c, getMap());
+        view.renderUnits(c.units, { selectedIds: selection, candidates, training: c.training ?? [], motion, encircled });
 
         const { balance } = actor();
         const targets = [];
         if (own && showsMoves()) {
             for (const m of groupMoves(units))
-                targets.push({ province: m.province, kind: 'move', label: t('{n} AP', { n: m.cost }), affordable: m.cost <= balance });
+                targets.push({
+                    province: m.province,
+                    kind: 'move',
+                    label: t('{n} AP', { n: m.cost }),
+                    affordable: m.cost <= balance,
+                    from: [...new Set(m.units.map((id) => unitById(id).province))],
+                    color: map.factions[primary.faction].color,
+                });
         }
         if (own && showsAttacks()) {
             for (const a of groupAttacks(units)) {
@@ -506,14 +579,29 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                     kind: 'attack',
                     label,
                     affordable: attackCostFor(c, map, a.units, a.province) <= balance,
+                    // (for the arrows shown while the pointer is over it)
+                    from: [...new Set(a.units.map((id) => unitById(id).province))],
+                    color: map.factions[primary.faction].color,
                 });
             }
+        }
+        if (own && mode === 'relocate') {
+            for (const r of groupRelocates(units))
+                targets.push({
+                    province: r.province,
+                    kind: 'relocate',
+                    label: t('{n} AP', { n: r.units.length * ACTION_COSTS.relocate }),
+                    affordable: r.units.length * ACTION_COSTS.relocate <= balance,
+                    from: [...new Set(r.units.map((id) => unitById(id).province))],
+                    color: map.factions[primary.faction].color,
+                });
         }
         view.showTargets(targets);
 
         const hints = {
             orders: t('Dashed: move there. Red: attack. Shift+click to add units, ctrl+click to remove.'),
             move: t('Click a dashed province to move there.'),
+            relocate: t('Click a dotted province to relocate there by road: up to 3 provinces on medium roads, 5 on highways.'),
             attack: t('Click a red province to attack it.'),
             stack: t('Click the unit to stack with.'),
         };
@@ -565,12 +653,16 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             );
         }
         const here = unitsIn(campaign(), p.id);
+        // Battalions in training here, by faction (not selectable yet)
+        const recruits = new Map();
+        for (const x of campaign().training ?? []) if (x.province === p.id) recruits.set(x.faction, (recruits.get(x.faction) ?? 0) + 1);
         info.replaceChildren(
             ...[
                 h('p', { class: 'province-coords' }, coordinates(map, p)),
                 h('h2', {}, `${p.name}${p.isCapital ? ' ★' : ''}`),
                 h('dl', {}, ...rows.flatMap(([dt, dd]) => [h('dt', {}, dt), h('dd', {}, ...dd)])),
-                here.length > 0 &&
+                recruiting(p),
+                (here.length > 0 || recruits.size > 0) &&
                     h(
                         'ul',
                         { class: 'unit-list' },
@@ -594,6 +686,26 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                                 u.id === primary?.id && unitDetails(u),
                             );
                         }),
+                        ...[...recruits].map(([faction, count]) =>
+                            h(
+                                'li',
+                                {},
+                                h(
+                                    'div',
+                                    { class: 'unit-row unit-row-training' },
+                                    swatch(map.factions[faction].color),
+                                    h(
+                                        'span',
+                                        { class: 'unit-name' },
+                                        tn(
+                                            count,
+                                            '{n} battalion in training, arriving tomorrow',
+                                            '{n} battalions in training, arriving tomorrow',
+                                        ),
+                                    ),
+                                ),
+                            ),
+                        ),
                     ),
             ].filter(Boolean),
         );
@@ -601,6 +713,45 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         if (primary) info.append(actionBar);
         info.hidden = false;
     }
+
+    /**
+     * In the player's capital or towns: raising a battalion there (those
+     * training show on the map). Null elsewhere.
+     */
+    function recruiting(p) {
+        const map = getMap();
+        const me = player().id;
+        if (p.owner !== me || !recruitProvinces(map).has(p.id)) return null;
+        const cost = recruitCost(campaign(), me);
+        const v = validateAction(campaign(), map, actor(), { type: 'recruit', province: p.id });
+        return h(
+            'div',
+            { class: 'recruiting' },
+            h(
+                'button',
+                {
+                    type: 'button',
+                    class: 'action sheet recruit-btn',
+                    disabled: !v.ok,
+                    title: v.ok
+                        ? t('Raise a battalion here: it arrives tomorrow at {n}% strength.', { n: RECRUIT.strength })
+                        : translateMessage(v.reason),
+                    onclick: () => {
+                        if (run({ type: 'recruit', province: p.id }) === false) return;
+                        playKey();
+                        say(t('A battalion is training in {province}. It arrives tomorrow.', { province: p.name }));
+                        refresh();
+                    },
+                },
+                h('span', { class: 'action-icon', 'aria-hidden': 'true' }, '+'),
+                h('span', { class: 'action-label' }, t('Recruit')),
+                h('span', { class: 'action-cost' }, t('{n} AP', { n: cost })),
+            ),
+        );
+    }
+
+    /** Whether a unit is cut off from supply (encirclement.js). */
+    const cutOff = (u) => encircledUnits(campaign(), getMap()).has(u.id);
 
     function unitDetails(u) {
         const bar = (value, max, label) =>
@@ -629,6 +780,11 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             h('dd', {}, bar(u.strength, UNITS.maxStrength, t('Strength')), ` ${u.strength}%`),
             h('dt', {}, t('Motivation')),
             h('dd', {}, bar(u.motivation, 1, t('Motivation')), ` ${Math.round(u.motivation * 100)}%`),
+            cutOff(u) && h('dt', { class: 'encircled' }, t('Encircled')),
+            cutOff(u) &&
+                h('dd', { class: 'encircled' }, t('Cut off from supply: −{n}% strength each day', { n: ENCIRCLEMENT.strengthLoss })),
+            isDrilling(u) && h('dt', {}, t('Recruits')),
+            isDrilling(u) && h('dd', {}, t('Drilling: +{n}% strength each day without moving', { n: RECRUIT.drillGain })),
             h('dt', {}, t('Moves today')),
             h('dd', {}, movesLeft(u) ? tn(movesLeft(u), '{n} left', '{n} left|plural') : t('Already moved (back tomorrow)')),
         );

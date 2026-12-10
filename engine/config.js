@@ -154,12 +154,41 @@ export const UNITS = {
 };
 
 /**
+ * Recruitment (recruit.js): a battalion is raised in a capital or a town
+ * of the faction for baseCost + 1 AP per perBattalions battalions it has
+ * (those in training included); a small army pays less: the cost of the
+ * first `cheap` tier whose `below` its battalions are under. It trains for trainingDays and arrives at
+ * `strength` and `motivation`; until full strength, a recruit gains
+ * drillGain strength each day it neither moves nor attacks.
+ */
+export const RECRUIT = {
+    baseCost: 4,
+    perBattalions: 5,
+    cheap: [
+        { below: 5, cost: 1 },
+        { below: 10, cost: 2 },
+    ],
+    trainingDays: 1,
+    strength: 50,
+    motivation: 0.5,
+    drillGain: 10,
+};
+
+/**
  * Action point cost of each action. Moving costs move × the terrain's
  * moveCost of the destination (mountains count double). An attack costs
  * attack, plus attackExtraUnit for each unit beyond the first. Moving or
  * attacking across a river where no road bridges it costs riverCrossing
  * times as much (for an attack: if any unit crosses one).
  */
+/**
+ * Relocating (roads.js): one order moves a unit up to roadSteps provinces
+ * along medium roads or highways, or up to highwaySteps along highways,
+ * through its faction's land, for ACTION_COSTS.relocate. It is the unit's
+ * move of the day.
+ */
+export const RELOCATE = { roadSteps: 3, highwaySteps: 5 };
+
 export const ACTION_COSTS = {
     riverCrossing: 2,
     move: 1,
@@ -168,9 +197,16 @@ export const ACTION_COSTS = {
     strengthen: 2,
     stack: 1,
     split: 1,
-    relocate: 4,
+    relocate: 2,
     ceasefire: 5,
 };
+
+/**
+ * Encirclement (encirclement.js): units in a pocket of their faction's land
+ * (cut off from its largest region and from its capitals) lose strengthLoss
+ * strength a day.
+ */
+export const ENCIRCLEMENT = { strengthLoss: 10 };
 
 /**
  * Combat. Each unit's power = size × strength/100 × (0.5 + motivation) ×
@@ -207,7 +243,8 @@ export const COMBAT = {
  * action points (POINTS values; savings capped at maxSavingsDays of income)
  * and spends them greedily: attacks with at least minOdds chance of
  * victory first, then resupplies front units under strengthenBelow,
- * stacks small units into groups, and moves rear units towards the front.
+ * recruits while its army is small for its land (armyPerProvince), stacks
+ * small units into groups, and moves rear units towards the front.
  */
 export const AI = {
     incomeFactor: 1,
@@ -216,6 +253,24 @@ export const AI = {
     strengthenBelow: 60,
     stackUpTo: 6,
     maxActions: 12,
+    /** Recruits while its battalions (in training included) are fewer than this × its provinces. */
+    armyPerProvince: 0.6,
+    /** Attackers join, strongest first, until the odds reach this. */
+    enoughOdds: 0.8,
+    /** Score lost per enemy neighbour (beyond twice its own) of a province to attack: a salient. */
+    salientPenalty: 0.12,
+    /** Odds enough to try breaking out of a pocket. */
+    breakoutOdds: 0.35,
+    /** A neck is held when the enemy facing it has more than this × its own power. */
+    holdRatio: 1,
+    /** A front province wants this × the enemy power facing it. */
+    coverRatio: 1,
+    /** Power a front's need loses per action point of distance (units spread to nearer fronts). */
+    distanceWeight: 0.5,
+    /** More battalions than this in a province: some move on to a neighbouring front. */
+    maxPerProvince: 8,
+    /** Interior units move before front ones shift. */
+    interiorBonus: 1000,
 };
 
 /** Faction identities. Index 0 is always the player. */

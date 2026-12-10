@@ -5,6 +5,7 @@
 import { medalSvg, medalName } from './medals.js';
 import { h } from './dom.js';
 import { t, tn, tParts, locale, localName } from '../i18n.js';
+import { ENCIRCLEMENT } from '/engine/config.js';
 
 /**
  * @param {HTMLDialogElement} dialog
@@ -28,8 +29,11 @@ export function createDispatchDialog(dialog) {
      * @param {import('/engine/projects.js').Medal[]} medals Of the projects completed.
      * @param {(focusId: number|null) => void} [closed] Called when the popup closes, with the
      *   province picked in the report (or null).
+     * @param {import('/engine/units.js').Unit[]} [recruits] The player's battalions arrived from training.
+     * @param {import('/engine/encirclement.js').Starved[]} [starved] The player's units that lost
+     *   strength encircled (once a day each).
      */
-    function show(granted, reports, map, medals, closed) {
+    function show(granted, reports, map, medals, closed, recruits = [], starved = []) {
         onClose = closed ?? null;
         const player = map.factions.find((f) => f.isPlayer);
         const swatch = (faction) => h('span', { class: 'swatch', style: `background:${map.factions[faction].color}` });
@@ -112,6 +116,59 @@ export function createDispatchDialog(dialog) {
                                         tasks: tn(m.tasks, '{n} task', '{n} tasks'),
                                     }),
                                 ),
+                            ),
+                        ),
+                    ),
+                ),
+            );
+        }
+
+        // Battalions arrived from training
+        if (recruits.length) {
+            sections.push(
+                h(
+                    'section',
+                    { class: 'dispatch-recruits' },
+                    h('h3', {}, t('Reinforcements')),
+                    h(
+                        'ul',
+                        {},
+                        ...recruits.map((u) =>
+                            h(
+                                'li',
+                                {},
+                                ...tParts('{unit} joined in {province}', {
+                                    unit: h('strong', {}, localName(u.name)),
+                                    province: place(u.province),
+                                }),
+                            ),
+                        ),
+                    ),
+                ),
+            );
+        }
+
+        // Units cut off from supply: their losses, unit by unit
+        if (starved.length) {
+            const byUnit = new Map();
+            for (const s of starved) byUnit.set(s.id, { ...s, days: (byUnit.get(s.id)?.days ?? 0) + 1 });
+            sections.push(
+                h(
+                    'section',
+                    { class: 'dispatch-encircled' },
+                    h('h3', {}, t('Encircled')),
+                    h(
+                        'ul',
+                        {},
+                        ...[...byUnit.values()].map((s) =>
+                            h(
+                                'li',
+                                {},
+                                ...tParts(s.destroyed ? '{unit} starved in {province}' : '{unit} lost {n}% strength in {province}', {
+                                    unit: h('strong', {}, localName(s.name)),
+                                    province: place(s.province),
+                                    n: String(s.days * ENCIRCLEMENT.strengthLoss),
+                                }),
                             ),
                         ),
                     ),
