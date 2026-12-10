@@ -47,7 +47,7 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision, demo
             ? t('No music yet.')
             : track
               ? t('Now playing: {track}.', { track: `${track.title}${track.credit ? ` (${track.credit})` : ''}` })
-              : t('Music plays after your first click, with a pause between tracks.');
+              : t('Music is paused: press play on the radio to start it, with a pause between tracks.');
     };
     music?.onChange(showMusic);
     showMusic();
