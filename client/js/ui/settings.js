@@ -1,6 +1,7 @@
 /**
  * @file The settings popup: sound volumes, language and colour vision
- * (kept on this device), and the account: start over (reset) or delete it.
+ * (kept on this device), demo mode, and the account: start over (reset) or
+ * delete it.
  */
 
 import { prefs } from '../prefs.js';
@@ -15,10 +16,13 @@ import { t, LANGUAGES, language, setLanguage } from '../i18n.js';
  * @param {() => Promise<void>} actions.onReset Asks, then wipes the game (and starts a new one).
  * @param {(password: string) => Promise<void>} actions.onDelete Deletes the account; throws with a message to show.
  * @param {() => void} actions.onVision The colour vision changed (in prefs): recolour.
+ * @param {boolean} actions.demoMode Whether demo mode is on (this page is the demo).
+ * @param {(on: boolean) => void} actions.onDemo Turn demo mode on or off (the page reloads).
+ * @param {() => void} actions.onDemoReset Start the demo over (the page reloads, in demo mode).
  * @param {ReturnType<import('./music.js').createMusicPlayer>} [music] Its track, under the music volume.
  * @returns {{ open: () => void }}
  */
-export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, music) {
+export function createSettingsDialog(dialog, { onReset, onDelete, onVision, demoMode, onDemo, onDemoReset }, music) {
     const sliders = {
         music: dialog.querySelector('input[name="music"]'),
         effects: dialog.querySelector('input[name="effects"]'),
@@ -89,6 +93,11 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, mu
         });
     }
 
+    // Demo mode: the page reloads into the demo, or back to the real game
+    const demo = dialog.querySelector('input[name="demoMode"]');
+    demo.addEventListener('change', () => onDemo(demo.checked));
+    dialog.querySelector('[data-demo-reset]').addEventListener('click', () => onDemoReset());
+
     const deleteForm = dialog.querySelector('[data-delete-form]');
     const password = deleteForm.elements.password;
     const deleteError = dialog.querySelector('[data-error="password"]');
@@ -130,6 +139,7 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, mu
             background.checked = p.musicInBackground;
             showVision(p.vision);
             for (const input of languages) input.checked = input.value === language();
+            demo.checked = demoMode;
             deleteForm.hidden = true;
             deleteOpen.hidden = false;
             password.value = '';

@@ -5,7 +5,8 @@
  * on the server (one document per user, see php/lib/save.php):
  * loaded when the app starts, saved shortly after every change, retried
  * when the network fails. Test sessions (see session.js) stay in this
- * browser's localStorage; the "demo" one is filled with generated data the
+ * browser's localStorage, and are never sent to the server; the "demo" one,
+ * and the demo mode's (demo-mode.js), are filled with generated data the
  * first time (or again after a reset). Either way, the days are settled
  * here, in the browser (app.js), with the game engine.
  */
@@ -13,11 +14,11 @@
 import { generateDemoData } from '/engine/demo.js';
 import { upgradeCampaign } from '/engine/units.js';
 import { designMedal } from '/engine/medals.js';
-import { session, prefix } from './session.js';
+import { session, demoMode, prefix } from './session.js';
 import { now } from './clock.js';
 import { loadSave, putSave } from './api.js';
 
-export { session };
+export { session, demoMode };
 
 /**
  * @template T
@@ -129,10 +130,11 @@ function clearLocal() {
 
 /**
  * Save status, for the indicator in the top bar:
- * 'saved' | 'saving' | 'offline' (will retry) | 'conflict' (saved elsewhere: reloading) | 'local' (test session).
+ * 'saved' | 'saving' | 'offline' (will retry) | 'conflict' (saved elsewhere: reloading) | 'local' (test session)
+ * | 'demo' (demo mode).
  */
 const statusListeners = new Set();
-let status = session ? 'local' : 'saved';
+let status = demoMode ? 'demo' : session ? 'local' : 'saved';
 function setStatus(s) {
     status = s;
     for (const l of statusListeners) l(s);
@@ -245,7 +247,12 @@ let persist;
 let discard = () => {};
 if (session) {
     const local = readLocal();
-    initial = session === 'demo' && local === null ? { ...generateDemoData({ now: now() }), campaign: null } : normalize(local);
+    // (no campaign: app.js starts one, the demo mode's without asking). The
+    // demo mode opens on a new day, its first report comes with Skip day, and
+    // nothing overdue yet: the days it skips grant points
+    const generated = (session === 'demo' || demoMode) && local === null;
+    const options = demoMode ? { unsettledDays: 0, overdue: false } : {};
+    initial = generated ? { ...generateDemoData({ now: now(), ...options }), campaign: null } : normalize(local);
     persist = writeLocal;
     writeLocal(initial);
 } else {

@@ -6,7 +6,9 @@
  * map seed and options (setup.js), saved with it; without a campaign (a new
  * account, or after a reset), the new game menu opens first. Test sessions
  * (?session=...) stay in the browser and also accept a ?seed=... and the
- * seed controls of the top bar, which would wipe a real campaign.
+ * seed controls of the top bar, which would wipe a real campaign. Demo
+ * mode (demo-mode.js, turned on in the settings) is a test session with
+ * sample tasks and a campaign of its own, started without the menu.
  */
 
 import { generateMap } from '/engine/mapgen.js';
@@ -40,8 +42,10 @@ import { createRadio } from './ui/radio.js';
 import { applyVision } from './colors.js';
 import { prefs } from './prefs.js';
 import { createNewGameDialog, randomSeed } from './ui/new-game.js';
-import { store, session, saveStatus, stopSaving } from './store.js';
+import { store, session, demoMode, saveStatus, stopSaving } from './store.js';
 import { prefix } from './session.js';
+import { setDemo, resetDemo } from './demo-mode.js';
+import { DEMO_CAMPAIGN } from '/engine/demo.js';
 import { now as clockNow, canSkip, skipDays, skippedDays } from './clock.js';
 import { createTask, updateTask, toggleDone, isDoneToday, dayKey } from '/engine/tasks.js';
 import { estimateToday, completionGains } from '/engine/tick.js';
@@ -109,7 +113,7 @@ let loading = 0;
 async function load(options, setup = null) {
     const run = ++loading;
     seedInput.value = options.seed;
-    if (session) {
+    if (session && !demoMode) {
         // Test sessions: keep the seed in the URL so a map can be shared
         const url = new URL(location.href);
         url.searchParams.set('seed', options.seed);
@@ -606,10 +610,35 @@ setupButtonSounds(document);
 // On a phone, the date and the radio fold away (remembered here)
 setupTopbarFold(document.getElementById('app'), document.querySelector('[data-topbar-fold]'));
 
+/**
+ * Reload in or out of demo mode, after turning it on or off (or resetting
+ * it): without a test session or seed in the URL, which would win over it.
+ */
+function reloadForDemo() {
+    const url = new URL(location.href);
+    for (const name of ['session', 'seed', 'reset']) url.searchParams.delete(name);
+    location.replace(url);
+}
+/** Turn demo mode on or off (the real game is kept as it is, on the server). */
+const switchDemo = (on) => {
+    setDemo(localStorage, currentUser().id, on);
+    reloadForDemo();
+};
+/** Start the demo over: sample data and a new campaign again. */
+const restartDemo = () => {
+    // (the demo's data is not written again before the page leaves)
+    if (demoMode) stopSaving();
+    resetDemo(localStorage, currentUser().id);
+    setDemo(localStorage, currentUser().id, true);
+    reloadForDemo();
+};
+
 // Test session indicator, with links to reset or leave it
 if (session) {
     const badge = document.getElementById('session-badge');
-    badge.querySelector('[data-session-name]').textContent = session;
+    badge.querySelector('[data-session-name]').textContent = demoMode ? '' : session;
+    if (demoMode) badge.querySelector('[data-session-label]').textContent = t('Demo mode');
+    badge.classList.toggle('demo', demoMode);
     const link = (fn) => {
         const url = new URL(location.href);
         fn(url.searchParams);
@@ -617,11 +646,13 @@ if (session) {
     };
     badge.querySelector('[data-session-reset]').addEventListener('click', (e) => {
         e.preventDefault();
-        location.href = link((p) => p.set('reset', ''));
+        if (demoMode) restartDemo();
+        else location.href = link((p) => p.set('reset', ''));
     });
     badge.querySelector('[data-session-exit]').addEventListener('click', (e) => {
         e.preventDefault();
-        location.href = link((p) => p.delete('session'));
+        if (demoMode) switchDemo(false);
+        else location.href = link((p) => p.delete('session'));
     });
     // Time skipping: settle the day, let the enemies play, show the dispatch
     const dateEl = badge.querySelector('[data-session-date]');
@@ -677,6 +708,7 @@ const SAVE_LABELS = {
     offline: [t('Offline'), t('Could not reach the server: your changes are kept and will be saved when it is back.')],
     conflict: [t('Reloading…'), t('Your game was saved from another device: loading that version.')],
     local: [t('Test session'), t('Test sessions are kept in this browser only.')],
+    demo: [t('Demo'), t('Demo mode: sample data kept in this browser only. Your own game is not touched.')],
 };
 saveStatus.subscribe((s) => {
     const [label, title] = SAVE_LABELS[s];
@@ -685,8 +717,10 @@ saveStatus.subscribe((s) => {
     saveEl.dataset.state = s;
 });
 
-// Seed controls: test sessions only (they would start a new campaign)
+// Seed controls: test sessions only (they would start a new campaign); the
+// demo mode only has its bar (its badge and Skip day)
 for (const el of document.querySelectorAll('[data-dev-only]')) el.hidden = !session;
+for (const el of document.querySelectorAll('.dev-controls')) el.hidden ||= demoMode;
 
 /* ---------- Settings and new games ---------- */
 
@@ -725,6 +759,9 @@ const settings = createSettingsDialog(
             stopSaving();
             location.replace('/login/');
         },
+        demoMode,
+        onDemo: switchDemo,
+        onDemoReset: restartDemo,
         onVision() {
             if (!baseMap) return;
             // (the displayed map shares the factions: recoloured with them)
@@ -762,9 +799,11 @@ ceasefireScreen.addEventListener('click', () => ceasefire.open());
 ceasefireButton.addEventListener('click', () => ceasefire.open());
 
 // The saved campaign; none (a new account, or after a reset): the new game
-// menu. Test sessions may name a seed (?seed=): a campaign on it.
+// menu (in demo mode: the demo's campaign, at once). Test sessions may name
+// a seed (?seed=): a campaign on it.
 const saved = store.get().campaign;
-const urlSeed = session ? new URLSearchParams(location.search).get('seed') : null;
+const urlSeed = session && !demoMode ? new URLSearchParams(location.search).get('seed') : null;
 if (saved && (!urlSeed || urlSeed === saved.seed)) resume();
 else if (urlSeed) startCampaign(urlSeed, saved?.setup ?? {});
+else if (demoMode) startCampaign(DEMO_CAMPAIGN.seed, DEMO_CAMPAIGN.setup);
 else newGame.open({ required: true, seed: randomSeed() });

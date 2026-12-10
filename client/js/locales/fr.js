@@ -582,4 +582,13 @@ export default {
     'Pick a province to recruit in.': 'Choisissez une province où recruter.',
     'Battalions are raised in your own provinces.': 'Les bataillons se lèvent dans vos propres provinces.',
     'Battalions are raised in a capital or a town.': 'Les bataillons se lèvent dans une capitale ou une ville.',
+    // Demo mode (demo-mode.js)
+    Demo: 'Démo',
+    'Demo mode': 'Mode démo',
+    'Reset demo': 'Réinitialiser la démo',
+    'Start the demo over with fresh sample data.': 'Recommencer la démo avec de nouvelles données d’exemple.',
+    'Sample tasks and a campaign at war, kept in this browser, with a button to skip to the next day. Your own game is not touched. The page reloads.':
+        'Des tâches d’exemple et une campagne en guerre, gardées dans ce navigateur, avec un bouton pour passer au jour suivant. Votre propre partie n’est pas touchée. La page se recharge.',
+    'Demo mode: sample data kept in this browser only. Your own game is not touched.':
+        'Mode démo : des données d’exemple gardées dans ce navigateur seulement. Votre propre partie n’est pas touchée.',
 };

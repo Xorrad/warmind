@@ -193,7 +193,7 @@
                             <button id="random" type="button" data-i18n>Random</button>
                         </div>
                         <div class="session-badge" id="session-badge" hidden>
-                            <span><span data-i18n>Test session</span> <strong data-session-name></strong></span>
+                            <span><span data-i18n data-session-label>Test session</span> <strong data-session-name></strong></span>
                             <span class="session-date" data-session-date></span>
                             <button
                                 type="button"
@@ -442,6 +442,28 @@
                         <legend data-i18n>Colour vision</legend>
                         <small class="hint" data-vision-hint></small>
                     </fieldset>
+                </section>
+
+                <!-- Demo mode (demo-mode.js): a sandbox for presentations, apart from the real game -->
+                <section class="settings-section" aria-labelledby="settings-demo">
+                    <h3 id="settings-demo" data-i18n>Demo</h3>
+                    <label class="check">
+                        <input name="demoMode" type="checkbox" />
+                        <span
+                            ><span data-i18n>Demo mode</span
+                            ><small class="hint" data-i18n
+                                >Sample tasks and a campaign at war, kept in this browser, with a button to skip to the next day. Your own
+                                game is not touched. The page reloads.</small
+                            ></span
+                        >
+                    </label>
+                    <div class="settings-row">
+                        <div>
+                            <strong data-i18n>Reset demo</strong>
+                            <small class="hint" data-i18n>Start the demo over with fresh sample data.</small>
+                        </div>
+                        <button type="button" class="menu-btn" data-demo-reset data-i18n>Reset demo</button>
+                    </div>
                 </section>
 
                 <section class="settings-section" aria-labelledby="settings-account">
