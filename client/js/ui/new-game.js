@@ -15,6 +15,7 @@ import { newMapOptions, normalizeSetup } from '/engine/setup.js';
 import { h } from './dom.js';
 import { applyVision } from '../colors.js';
 import { prefs } from '../prefs.js';
+import { t, tn, tParts } from '../i18n.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs) => {
@@ -37,7 +38,7 @@ export const randomSeed = () => Math.random().toString(36).slice(2, 8);
 /** Radio buttons of one option, from its table in SETUP. */
 function radios(name, table, hint) {
     return Object.entries(table).map(([value, item]) =>
-        h('label', { title: hint?.(item) ?? null }, h('input', { type: 'radio', name, value }), ` ${item.label}`),
+        h('label', { title: hint?.(item) ?? null }, h('input', { type: 'radio', name, value }), ` ${t(item.label)}`),
     );
 }
 
@@ -97,11 +98,13 @@ export function createNewGameDialog(dialog, onStart) {
     choices('[data-ng-sizes]', radios('size', SETUP.sizes));
     choices(
         '[data-ng-difficulties]',
-        radios('difficulty', SETUP.difficulties, (d) => `Enemies start with ${SETUP.startingPoints * d.multiplier} AP (×${d.multiplier})`),
+        radios('difficulty', SETUP.difficulties, (d) =>
+            t('Enemies start with {n} AP (×{multiplier})', { n: SETUP.startingPoints * d.multiplier, multiplier: d.multiplier }),
+        ),
     );
     choices(
         '[data-ng-placements]',
-        radios('placement', SETUP.placements, (p) => p.hint),
+        radios('placement', SETUP.placements, (p) => t(p.hint)),
     );
     fields.factions.min = String(SETUP.factions.min);
     fields.factions.max = String(Math.min(SETUP.factions.max, FACTIONS.length));
@@ -141,8 +144,12 @@ export function createNewGameDialog(dialog, onStart) {
         if (previewMap) {
             const land = previewMap.provinces.filter((p) => p.owner >= 0).length;
             const faction = previewMap.factions[player] ?? previewMap.factions[0];
-            caption.textContent = `${land} provinces · ${previewMap.factions.length} factions`;
-            selected.replaceChildren('Selected faction: ', swatch(faction.color), h('strong', {}, faction.name));
+            caption.textContent = `${tn(land, '{n} province', '{n} provinces')} · ${tn(previewMap.factions.length, '{n} faction', '{n} factions')}`;
+            selected.replaceChildren(
+                ...tParts('Selected faction: {faction}', { faction: h('strong', {}, t(faction.name)) }).flatMap((part) =>
+                    typeof part === 'string' ? [part] : [swatch(faction.color), part],
+                ),
+            );
         }
     }
 
@@ -152,7 +159,7 @@ export function createNewGameDialog(dialog, onStart) {
     function refresh(delay = 250) {
         factionsOut.textContent = fields.factions.value;
         pointsOut.textContent = `${fields.points.value} AP`;
-        placementHint.textContent = SETUP.placements[fields.placement.value]?.hint ?? '';
+        placementHint.textContent = t(SETUP.placements[fields.placement.value]?.hint ?? '');
         const seed = seedOf();
         const setup = setupOf();
         // (fewer factions: the player's may be gone)
@@ -188,7 +195,7 @@ export function createNewGameDialog(dialog, onStart) {
         }
         const faction = previewMap.factions[f];
         const yours = f === Number(fields.player.value);
-        tip.replaceChildren(swatch(faction.color), ` ${faction.name}`, yours ? h('small', {}, ' (you)') : '');
+        tip.replaceChildren(swatch(faction.color), ` ${t(faction.name)}`, yours ? h('small', {}, ` ${t('(you)')}`) : '');
         tip.hidden = false;
         const frame = preview.parentElement.getBoundingClientRect();
         const x = e.clientX - frame.left;
@@ -225,7 +232,7 @@ export function createNewGameDialog(dialog, onStart) {
         e.preventDefault();
         const seed = seedOf();
         if (!seed) {
-            seedError.textContent = 'Pick a seed, or roll one.';
+            seedError.textContent = t('Pick a seed, or roll one.');
             fields.seed.setAttribute('aria-invalid', '');
             fields.seed.focus();
             return;

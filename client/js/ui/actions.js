@@ -7,6 +7,7 @@
  */
 
 import { h } from './dom.js';
+import { t, localName } from '../i18n.js';
 
 /** Actions in display order, with a short icon. */
 const ACTIONS = [
@@ -39,20 +40,21 @@ const ACTIONS = [
  */
 export function renderActionBar(el, { unit, label: heading, own, states, mode, hint }, onAction) {
     if (!unit) {
-        el.replaceChildren(h('p', { class: 'action-hint' }, 'Select one of your units on the map.'));
+        el.replaceChildren(h('p', { class: 'action-hint' }, t('Select one of your units on the map.')));
         return;
     }
     if (!own) {
         el.replaceChildren(
-            h('div', { class: 'action-unit' }, heading ?? unit.name),
-            h('p', { class: 'action-hint' }, hint ?? 'This unit is not yours.'),
+            h('div', { class: 'action-unit' }, heading ?? localName(unit.name)),
+            h('p', { class: 'action-hint' }, hint ?? t('This unit is not yours.')),
         );
         return;
     }
     const buttons = ACTIONS.map(({ type, label, icon }) => {
-        const state = states[type] ?? { ok: false, reason: 'Not available.' };
+        const state = states[type] ?? { ok: false, reason: t('Not available.') };
         const enabled = state.ok;
-        const title = enabled ? `${label}${state.cost ? ` (${state.cost} AP)` : ''}` : state.reason;
+        const name = t(label);
+        const title = enabled ? `${name}${state.cost ? ` (${t('{n} AP', { n: state.cost })})` : ''}` : state.reason;
         return h(
             'button',
             {
@@ -65,12 +67,12 @@ export function renderActionBar(el, { unit, label: heading, own, states, mode, h
                 onclick: () => onAction(type),
             },
             h('span', { class: 'action-icon', 'aria-hidden': 'true' }, icon),
-            h('span', { class: 'action-label' }, label),
-            state.cost && h('span', { class: 'action-cost' }, `${state.cost} AP`),
+            h('span', { class: 'action-label' }, name),
+            state.cost && h('span', { class: 'action-cost' }, t('{n} AP', { n: state.cost })),
         );
     });
     const parts = [
-        h('div', { class: 'action-unit' }, heading ?? unit.name),
+        h('div', { class: 'action-unit' }, heading ?? localName(unit.name)),
         h('div', { class: 'action-buttons' }, ...buttons),
         hint && h('p', { class: 'action-hint' }, hint),
     ];

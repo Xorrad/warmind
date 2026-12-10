@@ -12,6 +12,7 @@ import { createRng } from '/engine/rng.js';
 import { createMapFrame } from './map-frame.js';
 import { settlementsOf } from '/engine/settlements.js';
 import { riversOf } from '/engine/rivers.js';
+import { t as translate, tn, localName } from '../i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** Outer share of the foreign lands that fades into the paper. */
@@ -400,8 +401,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     const terrainToggle = document.createElement('button');
     terrainToggle.type = 'button';
     terrainToggle.className = 'map-terrain-toggle';
-    terrainToggle.title = 'Terrain view';
-    terrainToggle.setAttribute('aria-label', 'Terrain view');
+    terrainToggle.title = translate('Terrain view');
+    terrainToggle.setAttribute('aria-label', translate('Terrain view'));
     terrainToggle.setAttribute('aria-pressed', 'false');
     terrainToggle.append(terrainIcon());
     terrainToggle.addEventListener('click', () => setMode(mode === 'terrain' ? 'political' : 'terrain'));
@@ -409,8 +410,8 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
     const cultureToggle = document.createElement('button');
     cultureToggle.type = 'button';
     cultureToggle.className = 'map-terrain-toggle map-culture-toggle';
-    cultureToggle.title = 'Culture view';
-    cultureToggle.setAttribute('aria-label', 'Culture view');
+    cultureToggle.title = translate('Culture view');
+    cultureToggle.setAttribute('aria-label', translate('Culture view'));
     cultureToggle.setAttribute('aria-pressed', 'false');
     cultureToggle.hidden = true;
     cultureToggle.append(cultureIcon());
@@ -679,7 +680,7 @@ export function createMapView(container, { onSelect, onUnitClick } = {}) {
                     class: classes,
                     transform: `translate(${x},${cy})`,
                     'data-unit-id': u.id,
-                    'aria-label': `${u.name} (${map.factions[u.faction].name}): ${count} battalion${count > 1 ? 's' : ''}, strength ${u.strength}%${movesLeft(u) ? '' : ', already moved today'}`,
+                    'aria-label': `${localName(u.name)} (${translate(map.factions[u.faction].name)}): ${tn(count, '{n} battalion', '{n} battalions')}, ${translate('strength {n}%', { n: u.strength })}${movesLeft(u) ? '' : `, ${translate('already moved today')}`}`,
                 });
                 // A NATO unit symbol: the frame in the faction's colour with
                 // the infantry cross, its echelon above (II to XXXX, by its
@@ -913,16 +914,16 @@ function swatch(color) {
  */
 function tooltipContent(map, p, place, units) {
     const head = html('div', 'tip-head');
-    head.append(html('strong', 'tip-name', p.name), html('span', 'tip-terrain', TERRAINS[p.terrain].label));
+    head.append(html('strong', 'tip-name', p.name), html('span', 'tip-terrain', translate(TERRAINS[p.terrain].label)));
     const out = [head];
     const owner = map.factions[p.owner];
     if (owner) {
         const line = html('div', 'tip-owner');
-        line.append(swatch(owner.color), owner.name);
+        line.append(swatch(owner.color), translate(owner.name));
         out.push(line);
     }
     const culture = map.cultures?.[p.culture];
-    if (culture) out.push(html('div', 'tip-culture', `${culture.name} culture`));
+    if (culture) out.push(html('div', 'tip-culture', translate('{culture} culture', { culture: culture.name })));
     if (place) {
         // The settlement's map sign, its name (styled as on the map), what it is
         const sign = { capital: '☆', town: '○', village: '•' }[place.kind];
@@ -930,25 +931,25 @@ function tooltipContent(map, p, place, units) {
         line.append(
             html('span', 'tip-sign', sign),
             html('span', `tip-place-name ${place.kind}`, place.name),
-            html('span', 'tip-what', place.kind),
+            html('span', 'tip-what', translate(place.kind)),
         );
         out.push(line);
     }
     if (!TERRAINS[p.terrain].passable) return out;
     const here = units.filter((u) => u.province === p.id);
     const troops = html('div', 'tip-troops');
-    if (!here.length) troops.append(html('span', 'tip-none', 'No troops'));
+    if (!here.length) troops.append(html('span', 'tip-none', translate('No troops')));
     else {
         const total = here.reduce((n, u) => n + battalionCount(u), 0);
         troops.append(
-            html('div', 'tip-total', `${here.length} unit${here.length > 1 ? 's' : ''}, ${total} battalion${total > 1 ? 's' : ''}`),
+            html('div', 'tip-total', `${tn(here.length, '{n} unit', '{n} units')}, ${tn(total, '{n} battalion', '{n} battalions')}`),
         );
         for (const u of here) {
             const row = html('div', 'tip-unit');
             row.append(
                 swatch(map.factions[u.faction].color),
-                html('span', 'tip-unit-name', u.name),
-                html('span', 'tip-unit-stats', `${echelonOf(u).mark} · ${u.strength}%${movesLeft(u) ? '' : ' · moved'}`),
+                html('span', 'tip-unit-name', localName(u.name)),
+                html('span', 'tip-unit-stats', `${echelonOf(u).mark} · ${u.strength}%${movesLeft(u) ? '' : ` · ${translate('moved')}`}`),
             );
             troops.append(row);
         }

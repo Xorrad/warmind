@@ -128,11 +128,33 @@ function ribbonOf(rng) {
     return [...half, middle, ...[...half].reverse()];
 }
 
+/**
+ * The words of a medal's name (the interface names it in other languages
+ * with them).
+ * @typedef {{ kind: 'order', adjective: string, noun: string } | { kind: 'medal', cause: string }} MedalNameParts
+ */
+
 /** A Soviet-style name: an order for stars and cogs, a medal for discs. */
-function nameOf(rng, shape) {
-    if (shape === 'disc' || shape === 'wreath') return `Medal «For ${rng.pick(MEDAL_CAUSES)}»`;
-    return `Order of the ${rng.pick(ORDER_ADJECTIVES)} ${rng.pick(ORDER_NOUNS)}`;
+function partsOf(rng, shape) {
+    if (shape === 'disc' || shape === 'wreath') return { kind: 'medal', cause: rng.pick(MEDAL_CAUSES) };
+    return { kind: 'order', adjective: rng.pick(ORDER_ADJECTIVES), noun: rng.pick(ORDER_NOUNS) };
 }
+
+/** @param {MedalNameParts} parts */
+const englishName = (parts) => (parts.kind === 'medal' ? `Medal «For ${parts.cause}»` : `Order of the ${parts.adjective} ${parts.noun}`);
+
+/**
+ * The words of the name a seed's medal is given.
+ * @param {string} seed
+ * @returns {MedalNameParts}
+ */
+export function medalNameParts(seed) {
+    const rng = createRng(`medal ${seed}`);
+    return partsOf(rng, rng.pick(SHAPES));
+}
+
+/** Every word a medal's name can have (for the translations). */
+export const MEDAL_WORDS = { adjectives: ORDER_ADJECTIVES, nouns: ORDER_NOUNS, causes: MEDAL_CAUSES };
 
 /**
  * The medal of a seed.
@@ -144,7 +166,7 @@ export function designMedal(seed) {
     const shape = rng.pick(SHAPES);
     return {
         seed,
-        name: nameOf(rng, shape),
+        name: englishName(partsOf(rng, shape)),
         ribbon: ribbonOf(rng),
         shape,
         metal: rng.pick(METALS),

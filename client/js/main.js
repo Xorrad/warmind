@@ -8,6 +8,10 @@
 
 import { getMe, getBuild } from './api.js';
 import { setupPaper } from './ui/paper.js';
+import { translatePage } from './i18n.js';
+
+// The page in the player's language
+translatePage();
 
 // Torn paper edges for every sheet and button, as they appear
 setupPaper();

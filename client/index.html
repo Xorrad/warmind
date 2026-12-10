@@ -21,7 +21,7 @@
                 <span class="topbar-divider" aria-hidden="true"></span>
                 <div class="points" id="points" tabindex="0" aria-describedby="points-details">
                     <strong data-points-balance>–</strong>
-                    <span class="points-unit">AP</span>
+                    <span class="points-unit" data-i18n>AP</span>
                     <small class="points-gain" data-points-gain></small>
                     <div class="points-popover" id="points-details" role="tooltip"></div>
                 </div>
@@ -38,7 +38,7 @@
                 <!-- Today and the campaign turn: a set with the radio, its own lit screen -->
                 <div class="campaign-date" aria-live="polite">
                     <div class="date-screen">
-                        <span class="date-turn">Campaign turn <strong data-campaign-turn>1</strong></span>
+                        <span class="date-turn"><span data-i18n>Campaign turn</span> <strong data-campaign-turn>1</strong></span>
                         <time data-campaign-date></time>
                     </div>
                 </div>
@@ -46,57 +46,115 @@
                 <div class="user-menu">
                     <span class="save-status" data-save-status role="status" aria-live="polite"></span>
                     <span class="user-name" data-user-name></span>
-                    <button type="button" class="menu-btn" data-settings-open aria-haspopup="dialog">Settings</button>
-                    <button type="button" class="menu-btn" data-logout>Log out</button>
+                    <button type="button" class="menu-btn" data-settings-open aria-haspopup="dialog" data-i18n>Settings</button>
+                    <button type="button" class="menu-btn" data-logout data-i18n>Log out</button>
                 </div>
             </header>
 
             <div class="body">
-                <aside class="sidebar" id="sidebar" aria-label="Tasks">
+                <aside class="sidebar" id="sidebar" aria-label="Tasks" data-i18n-attr="aria-label">
                     <!-- One folder, a tab per list (views.js): the list open fills it -->
                     <section class="panel folder">
                         <header class="panel-head">
-                            <nav class="folder-tabs" role="tablist" aria-label="Task lists">
+                            <nav class="folder-tabs" role="tablist" aria-label="Task lists" data-i18n-attr="aria-label">
                                 <button type="button" role="tab" class="folder-tab" data-view="todo" aria-controls="page-todo">
-                                    Todo <span class="count" data-count="todo">0</span>
+                                    <span data-i18n>Todo</span> <span class="count" data-count="todo">0</span>
                                 </button>
                                 <button type="button" role="tab" class="folder-tab" data-view="projects" aria-controls="page-projects">
-                                    Projects <span class="count" data-count="projects">0</span>
+                                    <span data-i18n>Projects</span> <span class="count" data-count="projects">0</span>
                                 </button>
                                 <button type="button" role="tab" class="folder-tab" data-view="streaks" aria-controls="page-streaks">
-                                    Streaks <span class="count" data-count="streaks">0</span>
+                                    <span data-i18n>Streaks</span> <span class="count" data-count="streaks">0</span>
                                 </button>
                                 <button type="button" role="tab" class="folder-tab" data-view="completed" aria-controls="page-completed">
-                                    Done <span class="count" data-count="completed">0</span>
+                                    <span data-i18n="Done (list)">Done</span> <span class="count" data-count="completed">0</span>
                                 </button>
                             </nav>
                         </header>
-                        <div class="folder-page" id="page-todo" data-page="todo" role="tabpanel" aria-label="Todo list">
+                        <div
+                            class="folder-page"
+                            id="page-todo"
+                            data-page="todo"
+                            role="tabpanel"
+                            aria-label="Todo list"
+                            data-i18n-attr="aria-label"
+                        >
                             <div class="page-tools">
-                                <span class="page-hint">One-off tasks, soonest first</span>
-                                <button type="button" class="add" data-add="once" aria-label="Add a task">+ Task</button>
+                                <span class="page-hint" data-i18n>One-off tasks, soonest first</span>
+                                <button
+                                    type="button"
+                                    class="add"
+                                    data-add="once"
+                                    aria-label="Add a task"
+                                    data-i18n-attr="aria-label"
+                                    data-i18n
+                                >
+                                    + Task
+                                </button>
                             </div>
                             <ul class="task-list" id="todo-list"></ul>
                         </div>
-                        <div class="folder-page" id="page-projects" data-page="projects" role="tabpanel" aria-label="Projects" hidden>
+                        <div
+                            class="folder-page"
+                            id="page-projects"
+                            data-page="projects"
+                            role="tabpanel"
+                            aria-label="Projects"
+                            data-i18n-attr="aria-label"
+                            hidden
+                        >
                             <div class="page-tools">
-                                <span class="page-hint">Tasks grouped to win a medal</span>
-                                <button type="button" class="add" data-add-project aria-label="Add a project">+ Project</button>
+                                <span class="page-hint" data-i18n>Tasks grouped to win a medal</span>
+                                <button
+                                    type="button"
+                                    class="add"
+                                    data-add-project
+                                    aria-label="Add a project"
+                                    data-i18n-attr="aria-label"
+                                    data-i18n
+                                >
+                                    + Project
+                                </button>
                             </div>
                             <div class="task-list project-panel" id="project-list-wrap">
                                 <ul class="project-list" id="project-list"></ul>
                             </div>
                         </div>
-                        <div class="folder-page" id="page-streaks" data-page="streaks" role="tabpanel" aria-label="Streaks" hidden>
+                        <div
+                            class="folder-page"
+                            id="page-streaks"
+                            data-page="streaks"
+                            role="tabpanel"
+                            aria-label="Streaks"
+                            data-i18n-attr="aria-label"
+                            hidden
+                        >
                             <div class="page-tools">
-                                <span class="page-hint">Habits to keep every day</span>
-                                <button type="button" class="add" data-add="daily" aria-label="Add a daily task">+ Daily</button>
+                                <span class="page-hint" data-i18n>Habits to keep every day</span>
+                                <button
+                                    type="button"
+                                    class="add"
+                                    data-add="daily"
+                                    aria-label="Add a daily task"
+                                    data-i18n-attr="aria-label"
+                                    data-i18n
+                                >
+                                    + Daily
+                                </button>
                             </div>
                             <ul class="task-list" id="streak-list"></ul>
                         </div>
-                        <div class="folder-page" id="page-completed" data-page="completed" role="tabpanel" aria-label="Completed" hidden>
+                        <div
+                            class="folder-page"
+                            id="page-completed"
+                            data-page="completed"
+                            role="tabpanel"
+                            aria-label="Completed"
+                            data-i18n-attr="aria-label"
+                            hidden
+                        >
                             <div class="page-tools">
-                                <span class="page-hint">Done, latest first</span>
+                                <span class="page-hint" data-i18n>Done, latest first</span>
                             </div>
                             <ul class="task-list" id="completed-list"></ul>
                         </div>
@@ -108,23 +166,24 @@
                          links to reset or leave it; a bar of its own, so the top bar is the same as in a normal game -->
                     <div class="debug-bar" data-dev-only>
                         <div class="dev-controls" data-dev-only>
-                            <label>Seed <input id="seed" type="text" spellcheck="false" /></label>
-                            <button id="regenerate" type="button">Regenerate</button>
-                            <button id="random" type="button">Random</button>
+                            <label><span data-i18n>Seed</span> <input id="seed" type="text" spellcheck="false" /></label>
+                            <button id="regenerate" type="button" data-i18n>Regenerate</button>
+                            <button id="random" type="button" data-i18n>Random</button>
                         </div>
                         <div class="session-badge" id="session-badge" hidden>
-                            <span>Test session <strong data-session-name></strong></span>
+                            <span><span data-i18n>Test session</span> <strong data-session-name></strong></span>
                             <span class="session-date" data-session-date></span>
                             <button
                                 type="button"
                                 class="session-skip"
                                 data-session-skip
                                 title="Move the clock forward one day: the day is settled and the enemies play"
+                                data-i18n-attr="title"
                             >
-                                Skip day ⏭
+                                <span data-i18n>Skip day</span> ⏭
                             </button>
-                            <a data-session-reset href="#">Reset</a>
-                            <a data-session-exit href="#">Exit</a>
+                            <a data-session-reset href="#" data-i18n>Reset</a>
+                            <a data-session-exit href="#" data-i18n>Exit</a>
                         </div>
                     </div>
                     <main class="map-area">
@@ -136,71 +195,91 @@
             </div>
 
             <!-- Mobile only: the map and each list, one screen at a time (views.js) -->
-            <nav class="mobile-tabs" aria-label="Views">
-                <button type="button" data-view="map">Map</button>
-                <button type="button" data-view="todo">Todo <span class="count" data-count="todo">0</span></button>
-                <button type="button" data-view="projects">Projects <span class="count" data-count="projects">0</span></button>
-                <button type="button" data-view="streaks">Streaks <span class="count" data-count="streaks">0</span></button>
-                <button type="button" data-view="completed">Done <span class="count" data-count="completed">0</span></button>
+            <nav class="mobile-tabs" aria-label="Views" data-i18n-attr="aria-label">
+                <button type="button" data-view="map" data-i18n>Map</button>
+                <button type="button" data-view="todo"><span data-i18n>Todo</span> <span class="count" data-count="todo">0</span></button>
+                <button type="button" data-view="projects">
+                    <span data-i18n>Projects</span> <span class="count" data-count="projects">0</span>
+                </button>
+                <button type="button" data-view="streaks">
+                    <span data-i18n>Streaks</span> <span class="count" data-count="streaks">0</span>
+                </button>
+                <button type="button" data-view="completed">
+                    <span data-i18n="Done (list)">Done</span> <span class="count" data-count="completed">0</span>
+                </button>
             </nav>
         </div>
 
         <dialog class="modal" id="task-dialog" aria-labelledby="task-dialog-title">
             <form method="dialog" novalidate>
-                <h2 id="task-dialog-title" data-heading>New task</h2>
+                <h2 id="task-dialog-title" data-heading data-i18n>New task</h2>
 
                 <label class="field">
-                    <span>Title</span>
-                    <input name="title" type="text" maxlength="120" autocomplete="off" placeholder="Finish the IHM report" />
+                    <span data-i18n>Title</span>
+                    <input
+                        name="title"
+                        type="text"
+                        maxlength="120"
+                        autocomplete="off"
+                        placeholder="Finish the IHM report"
+                        data-i18n-attr="placeholder"
+                    />
                     <small class="error" data-error="title"></small>
                 </label>
 
                 <fieldset class="field segmented">
-                    <legend>Kind</legend>
-                    <label><input type="radio" name="kind" value="once" checked /> One-off</label>
-                    <label><input type="radio" name="kind" value="daily" /> Every day</label>
+                    <legend data-i18n>Kind</legend>
+                    <label><input type="radio" name="kind" value="once" checked /> <span data-i18n>One-off</span></label>
+                    <label><input type="radio" name="kind" value="daily" /> <span data-i18n>Every day</span></label>
                 </fieldset>
 
                 <div class="field" data-due-row>
-                    <label for="task-due">Due</label>
+                    <label for="task-due" data-i18n>Due</label>
                     <input id="task-due" name="dueAt" type="datetime-local" />
-                    <div class="shortcuts" role="group" aria-label="Push the due date back">
-                        <button type="button" data-add-days="1">+1 day</button>
-                        <button type="button" data-add-days="7">+1 week</button>
-                        <button type="button" data-add-months="1">+1 month</button>
+                    <div class="shortcuts" role="group" aria-label="Push the due date back" data-i18n-attr="aria-label">
+                        <button type="button" data-add-days="1" data-i18n>+1 day</button>
+                        <button type="button" data-add-days="7" data-i18n>+1 week</button>
+                        <button type="button" data-add-months="1" data-i18n>+1 month</button>
                     </div>
                     <small class="error" data-error="dueAt"></small>
                 </div>
 
                 <label class="field" data-project-row>
-                    <span>Project</span>
+                    <span data-i18n>Project</span>
                     <select name="projectId"></select>
                     <small class="hint" data-project-hint></small>
                     <small class="error" data-error="projectId"></small>
                 </label>
 
                 <label class="field">
-                    <span>Severity <output data-severity-value>3 / 5</output></span>
+                    <span><span data-i18n>Severity</span> <output data-severity-value>3 / 5</output></span>
                     <input name="severity" type="range" min="1" max="5" step="1" />
-                    <small class="hint">Higher severity costs more points while unfinished.</small>
+                    <small class="hint" data-i18n>Higher severity costs more points while unfinished.</small>
                     <small class="error" data-error="severity"></small>
                 </label>
 
                 <div class="modal-actions">
-                    <button type="submit" value="cancel" formnovalidate class="secondary">Cancel</button>
-                    <button type="submit" value="save" class="primary">Save</button>
+                    <button type="submit" value="cancel" formnovalidate class="secondary" data-i18n>Cancel</button>
+                    <button type="submit" value="save" class="primary" data-i18n>Save</button>
                 </div>
             </form>
         </dialog>
 
         <dialog class="modal" id="project-dialog" aria-labelledby="project-dialog-title">
             <form method="dialog" novalidate>
-                <h2 id="project-dialog-title" data-heading>New project</h2>
+                <h2 id="project-dialog-title" data-heading data-i18n>New project</h2>
 
                 <label class="field">
-                    <span>Title</span>
-                    <input name="title" type="text" maxlength="80" autocomplete="off" placeholder="Write the thesis" />
-                    <small class="hint"
+                    <span data-i18n>Title</span>
+                    <input
+                        name="title"
+                        type="text"
+                        maxlength="80"
+                        autocomplete="off"
+                        placeholder="Write the thesis"
+                        data-i18n-attr="placeholder"
+                    />
+                    <small class="hint" data-i18n
                         >Group tasks with a due date. Once all are done, the project completes at the end of the day and wins its
                         medal.</small
                     >
@@ -208,7 +287,7 @@
                 </label>
 
                 <div class="field medal-pick">
-                    <span>Medal</span>
+                    <span data-i18n>Medal</span>
                     <div class="medal-pick-row">
                         <div class="medal-pick-medal" data-medal-preview></div>
                         <div class="medal-pick-text">
@@ -218,26 +297,29 @@
                                 maxlength="60"
                                 autocomplete="off"
                                 aria-label="Medal name"
+                                data-i18n-attr="aria-label"
                                 aria-describedby="medal-name-hint"
                             />
-                            <small class="hint" id="medal-name-hint">Name it yourself, or leave it empty for the name shown.</small>
+                            <small class="hint" id="medal-name-hint" data-i18n
+                                >Name it yourself, or leave it empty for the name shown.</small
+                            >
                             <div class="shortcuts">
-                                <button type="button" data-medal-reroll>Another design</button>
+                                <button type="button" data-medal-reroll data-i18n>Another design</button>
                             </div>
                         </div>
                     </div>
                 </div>
 
                 <div class="modal-actions">
-                    <button type="submit" value="cancel" formnovalidate class="secondary">Cancel</button>
-                    <button type="submit" value="save" class="primary">Save</button>
+                    <button type="submit" value="cancel" formnovalidate class="secondary" data-i18n>Cancel</button>
+                    <button type="submit" value="save" class="primary" data-i18n>Save</button>
                 </div>
             </form>
         </dialog>
 
         <dialog class="modal battle" id="battle-dialog" aria-labelledby="battle-dialog-title">
             <div class="modal-body">
-                <h2 id="battle-dialog-title" data-battle-title>Attack</h2>
+                <h2 id="battle-dialog-title" data-battle-title data-i18n>Attack</h2>
                 <div data-battle-body></div>
                 <div class="modal-actions" data-battle-actions></div>
             </div>
@@ -245,21 +327,21 @@
 
         <dialog class="modal dispatch" id="dispatch-dialog" aria-labelledby="dispatch-dialog-title">
             <div class="modal-body">
-                <h2 id="dispatch-dialog-title">While you were away</h2>
+                <h2 id="dispatch-dialog-title" data-i18n>While you were away</h2>
                 <div data-dispatch-body></div>
                 <div class="modal-actions">
-                    <button type="button" class="primary" data-dispatch-close>Continue</button>
+                    <button type="button" class="primary" data-dispatch-close data-i18n>Continue</button>
                 </div>
             </div>
         </dialog>
 
         <dialog class="modal confirm" id="confirm-dialog" aria-labelledby="confirm-dialog-title" aria-describedby="confirm-dialog-message">
             <form method="dialog">
-                <h2 id="confirm-dialog-title" data-confirm-title>Are you sure?</h2>
+                <h2 id="confirm-dialog-title" data-confirm-title data-i18n>Are you sure?</h2>
                 <p id="confirm-dialog-message" data-confirm-message></p>
                 <div class="modal-actions">
-                    <button type="submit" value="cancel" class="secondary" data-confirm-cancel>Cancel</button>
-                    <button type="submit" value="confirm" class="primary danger" data-confirm-ok>Confirm</button>
+                    <button type="submit" value="cancel" class="secondary" data-confirm-cancel data-i18n>Cancel</button>
+                    <button type="submit" value="confirm" class="primary danger" data-confirm-ok data-i18n>Confirm</button>
                 </div>
             </form>
         </dialog>
@@ -267,109 +349,128 @@
         <dialog class="modal settings" id="settings-dialog" aria-labelledby="settings-dialog-title">
             <div class="modal-body">
                 <div class="settings-head">
-                    <h2 id="settings-dialog-title">Settings</h2>
+                    <h2 id="settings-dialog-title" data-i18n>Settings</h2>
                 </div>
 
                 <section class="settings-section" aria-labelledby="settings-sound">
-                    <h3 id="settings-sound">Sound</h3>
+                    <h3 id="settings-sound" data-i18n>Sound</h3>
                     <label class="field">
-                        <span>Music volume <output data-volume="music"></output></span>
+                        <span><span data-i18n>Music volume</span> <output data-volume="music"></output></span>
                         <input name="music" type="range" min="0" max="100" step="5" />
-                        <small class="hint" data-music-hint>No music yet.</small>
+                        <small class="hint" data-music-hint></small>
                     </label>
                     <label class="check">
                         <input name="musicInBackground" type="checkbox" />
                         <span
-                            >Keep playing in the background<small class="hint"
-                                >When you switch to another tab or minimise the window.</small
-                            ></span
+                            ><span data-i18n>Keep playing in the background</span
+                            ><small class="hint" data-i18n>When you switch to another tab or minimise the window.</small></span
                         >
                     </label>
                     <label class="field">
-                        <span>Sound effects volume <output data-volume="effects"></output></span>
+                        <span><span data-i18n>Sound effects volume</span> <output data-volume="effects"></output></span>
                         <input name="effects" type="range" min="0" max="100" step="5" />
-                        <small class="hint">Buttons, tasks, orders to your units and battles. Kept on this device.</small>
+                        <small class="hint" data-i18n>Buttons, tasks, orders to your units and battles. Kept on this device.</small>
                     </label>
                 </section>
 
                 <section class="settings-section" aria-labelledby="settings-display">
-                    <h3 id="settings-display">Display</h3>
+                    <h3 id="settings-display" data-i18n>Display</h3>
+                    <fieldset class="field segmented" data-language>
+                        <legend data-i18n>Language</legend>
+                        <small class="hint" data-i18n>Kept on this device. The page reloads in the new language.</small>
+                    </fieldset>
                     <fieldset class="field segmented" data-vision>
-                        <legend>Colour vision</legend>
+                        <legend data-i18n>Colour vision</legend>
                         <small class="hint" data-vision-hint></small>
                     </fieldset>
                 </section>
 
                 <section class="settings-section" aria-labelledby="settings-account">
-                    <h3 id="settings-account">Account</h3>
+                    <h3 id="settings-account" data-i18n>Account</h3>
                     <div class="settings-row">
                         <div>
-                            <strong>Reset account</strong>
-                            <small class="hint">Start over: your tasks, points and campaign are wiped, then you set up a new game.</small>
+                            <strong data-i18n>Reset account</strong>
+                            <small class="hint" data-i18n
+                                >Start over: your tasks, points and campaign are wiped, then you set up a new game.</small
+                            >
                         </div>
-                        <button type="button" class="menu-btn" data-reset>Reset</button>
+                        <button type="button" class="menu-btn" data-reset data-i18n>Reset</button>
                     </div>
                     <div class="settings-row">
                         <div>
-                            <strong>Delete account</strong>
-                            <small class="hint">Your account and everything in it are deleted for good.</small>
+                            <strong data-i18n>Delete account</strong>
+                            <small class="hint" data-i18n>Your account and everything in it are deleted for good.</small>
                         </div>
-                        <button type="button" class="menu-btn danger" data-delete-open>Delete</button>
+                        <button type="button" class="menu-btn danger" data-delete-open data-i18n>Delete</button>
                     </div>
                     <form class="settings-delete" data-delete-form hidden novalidate>
                         <label class="field">
-                            <span>Confirm with your password</span>
+                            <span data-i18n>Confirm with your password</span>
                             <input name="password" type="password" autocomplete="current-password" required />
                             <small class="error" data-error="password"></small>
                         </label>
-                        <button type="submit" class="menu-btn danger">Delete my account</button>
+                        <button type="submit" class="menu-btn danger" data-i18n>Delete my account</button>
                     </form>
                 </section>
 
                 <div class="modal-actions settings-foot">
-                    <button type="button" class="secondary" data-settings-close>Done</button>
+                    <button type="button" class="secondary" data-settings-close data-i18n>Done</button>
                 </div>
             </div>
         </dialog>
 
         <dialog class="modal new-game" id="new-game-dialog" aria-labelledby="new-game-dialog-title">
             <form method="dialog" novalidate>
-                <h2 id="new-game-dialog-title">New campaign</h2>
+                <h2 id="new-game-dialog-title" data-i18n>New campaign</h2>
                 <div class="new-game-body">
                     <div class="new-game-fields">
                         <div class="field">
-                            <label for="new-game-seed">Map seed</label>
+                            <label for="new-game-seed" data-i18n>Map seed</label>
                             <div class="seed-row">
                                 <input id="new-game-seed" name="seed" type="text" maxlength="40" spellcheck="false" autocomplete="off" />
-                                <button type="button" class="menu-btn" data-ng-random title="Roll a random seed">Random</button>
+                                <button
+                                    type="button"
+                                    class="menu-btn"
+                                    data-ng-random
+                                    title="Roll a random seed"
+                                    data-i18n-attr="title"
+                                    data-i18n
+                                >
+                                    Random
+                                </button>
                             </div>
                             <small class="error" data-error="seed"></small>
                         </div>
                         <fieldset class="field segmented" data-ng-sizes>
-                            <legend>Map size</legend>
+                            <legend data-i18n>Map size</legend>
                         </fieldset>
                         <label class="field">
-                            <span>Factions <output data-ng-factions></output></span>
+                            <span><span data-i18n>Factions</span> <output data-ng-factions></output></span>
                             <input name="factions" type="range" step="1" />
                         </label>
                         <input name="player" type="hidden" />
                         <label class="field">
-                            <span>Your starting points <output data-ng-points></output></span>
+                            <span><span data-i18n>Your starting points</span> <output data-ng-points></output></span>
                             <input name="points" type="range" />
-                            <small class="hint">Action points to spend from the first day.</small>
+                            <small class="hint" data-i18n>Action points to spend from the first day.</small>
                         </label>
                         <fieldset class="field segmented" data-ng-difficulties>
-                            <legend>Difficulty</legend>
-                            <small class="hint">The enemies' starting points: ×1, ×2 or ×3.</small>
+                            <legend data-i18n>Difficulty</legend>
+                            <small class="hint" data-i18n>The enemies' starting points: ×1, ×2 or ×3.</small>
                         </fieldset>
                         <fieldset class="field segmented" data-ng-placements>
-                            <legend>Starting units</legend>
+                            <legend data-i18n>Starting units</legend>
                             <small class="hint" data-ng-placement-hint></small>
                         </fieldset>
                     </div>
                     <figure class="new-game-preview">
                         <div class="preview-frame">
-                            <svg data-ng-preview role="img" aria-label="Preview of the map: click a faction to play it"></svg>
+                            <svg
+                                data-ng-preview
+                                role="img"
+                                aria-label="Preview of the map: click a faction to play it"
+                                data-i18n-attr="aria-label"
+                            ></svg>
                             <div class="preview-tip" data-ng-tip hidden></div>
                         </div>
                         <p class="preview-faction" data-ng-faction aria-live="polite"></p>
@@ -377,8 +478,8 @@
                     </figure>
                 </div>
                 <div class="modal-actions">
-                    <button type="submit" value="cancel" formnovalidate class="secondary" data-ng-cancel>Cancel</button>
-                    <button type="submit" value="start" class="primary">Start campaign</button>
+                    <button type="submit" value="cancel" formnovalidate class="secondary" data-ng-cancel data-i18n>Cancel</button>
+                    <button type="submit" value="start" class="primary" data-i18n>Start campaign</button>
                 </div>
             </form>
         </dialog>

@@ -5,7 +5,21 @@
  * Drawn in a 40 × 58 box; CSS gives it its size.
  */
 
-import { RIBBON_COLOURS } from '/engine/medals.js';
+import { RIBBON_COLOURS, designMedal, medalNameParts } from '/engine/medals.js';
+import { language } from '../i18n.js';
+import { MEDAL_NAMES } from '../locales/medal-names.js';
+
+/**
+ * A medal's name as shown: the name it was given by its design, in the
+ * player's language (made of the same words); one the player chose, as is.
+ * @param {import('/engine/medals.js').MedalDesign} design
+ * @returns {string}
+ */
+export function medalName(design) {
+    const names = MEDAL_NAMES[language()];
+    if (!names || !design?.seed || design.name !== designMedal(design.seed).name) return design?.name ?? '';
+    return names.name(medalNameParts(design.seed));
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
