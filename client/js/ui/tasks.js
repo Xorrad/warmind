@@ -7,6 +7,7 @@ import { TASKS } from '/engine/config.js';
 import { partitionTasks, isOverdue, isDoneToday, streakOf, daysLeft } from '/engine/tasks.js';
 import { isLocked, canJoin } from '/engine/projects.js';
 import { h } from './dom.js';
+import { t, tn, locale } from '../i18n.js';
 import { playCrossOut, playUncross } from './sound.js';
 
 /** How long the pencil takes to cross a task out; the task moves after. */
@@ -86,12 +87,12 @@ function onCheck(event, task, done, onToggle) {
 export function renderTasks(panels, tasks, now, gains, callbacks) {
     const { todo, streaks, completed } = partitionTasks(tasks, now);
     const ctx = { now, gains, callbacks };
-    fill(panels.todo, todo, ctx, 'Nothing left to do. Add a task to earn points.');
-    fill(panels.streaks, streaks, ctx, 'No daily task yet. Add habits you want to keep every day.');
-    fillPaged(panels.completed, completed, ctx, 'Nothing completed yet.');
+    fill(panels.todo, todo, ctx, t('Nothing left to do. Add a task to earn points.'));
+    fill(panels.streaks, streaks, ctx, t('No daily task yet. Add habits you want to keep every day.'));
+    fillPaged(panels.completed, completed, ctx, t('Nothing completed yet.'));
     const counts = {
-        todo: todo.filter((t) => !isDoneToday(t, now)).length,
-        streaks: streaks.filter((t) => !isDoneToday(t, now)).length,
+        todo: todo.filter((task) => !isDoneToday(task, now)).length,
+        streaks: streaks.filter((task) => !isDoneToday(task, now)).length,
         completed: completed.length,
     };
     for (const [name, n] of Object.entries(counts)) {
@@ -100,7 +101,7 @@ export function renderTasks(panels, tasks, now, gains, callbacks) {
 }
 
 function fill(container, tasks, ctx, emptyText) {
-    container.replaceChildren(...(tasks.length ? tasks.map((t) => taskItem(t, ctx)) : [h('li', { class: 'task-empty' }, emptyText)]));
+    container.replaceChildren(...(tasks.length ? tasks.map((task) => taskItem(task, ctx)) : [h('li', { class: 'task-empty' }, emptyText)]));
 }
 
 /** Completed tasks rendered per page; more are added when scrolling near the end. */
@@ -128,7 +129,7 @@ function fillPaged(container, tasks, ctx, emptyText) {
                 if (!entries.some((e) => e.isIntersecting) || state.shown >= state.tasks.length) return;
                 const next = state.tasks.slice(state.shown, state.shown + PAGE_SIZE);
                 state.shown += next.length;
-                state.sentinel.before(...next.map((t) => taskItem(t, state.ctx)));
+                state.sentinel.before(...next.map((task) => taskItem(task, state.ctx)));
                 if (state.shown >= state.tasks.length) state.sentinel.remove();
             },
             { rootMargin: '0px 0px 200px 0px' },
@@ -142,7 +143,7 @@ function fillPaged(container, tasks, ctx, emptyText) {
         container.replaceChildren(h('li', { class: 'task-empty' }, emptyText));
         return;
     }
-    const rows = tasks.slice(0, state.shown).map((t) => taskItem(t, ctx));
+    const rows = tasks.slice(0, state.shown).map((task) => taskItem(task, ctx));
     container.replaceChildren(...rows, ...(state.shown < tasks.length ? [state.sentinel] : []));
 }
 
@@ -172,17 +173,17 @@ export function taskItem(task, { now, gains, callbacks: { onToggle, onEdit, onDe
             class: 'task-check',
             checked: done,
             disabled: locked,
-            title: locked ? 'Done on an earlier day: it counts for its project' : false,
+            title: locked ? t('Done on an earlier day: it counts for its project') : false,
             'aria-label': locked
-                ? `"${task.title}" is done (on an earlier day)`
+                ? t('"{title}" is done (on an earlier day)', { title: task.title })
                 : done
-                  ? `Mark "${task.title}" as not done`
-                  : `Mark "${task.title}" as done`,
+                  ? t('Mark "{title}" as not done', { title: task.title })
+                  : t('Mark "{title}" as done', { title: task.title }),
             onchange: (e) => onCheck(e, task, done && !striking.has(task.id), onToggle),
         }),
         h(
             'button',
-            { type: 'button', class: 'task-body', title: 'Edit task', onclick: () => onEdit(task.id) },
+            { type: 'button', class: 'task-body', title: t('Edit task'), onclick: () => onEdit(task.id) },
             h('span', { class: 'task-title' }, h('span', { class: 'strike' }, task.title)),
             h('span', { class: 'task-meta' }, ...meta(task, now, overdue)),
         ),
@@ -193,8 +194,8 @@ export function taskItem(task, { now, gains, callbacks: { onToggle, onEdit, onDe
             {
                 type: 'button',
                 class: 'task-delete',
-                'aria-label': `Delete "${task.title}"`,
-                title: 'Delete',
+                'aria-label': t('Delete "{title}"', { title: task.title }),
+                title: t('Delete'),
                 onclick: () => onDelete(task.id),
             },
             '×',
@@ -205,23 +206,31 @@ export function taskItem(task, { now, gains, callbacks: { onToggle, onEdit, onDe
 function meta(task, now, overdue) {
     const parts = [];
     if (task.recurring) {
-        parts.push(h('span', { class: 'tag' }, isDoneToday(task, now) ? 'Done today' : 'Every day'));
+        parts.push(h('span', { class: 'tag' }, isDoneToday(task, now) ? t('Done today') : t('Every day')));
     } else if (task.completedAt !== null) {
         const at = new Date(task.completedAt);
         const late = at.getTime() > Date.parse(task.dueAt);
         parts.push(
-            h('time', { class: 'tag', datetime: task.completedAt, title: at.toLocaleString() }, `Completed ${formatRelative(at, now)}`),
-            late && h('span', { class: 'tag late' }, 'late'),
+            h(
+                'time',
+                { class: 'tag', datetime: task.completedAt, title: at.toLocaleString(locale()) },
+                t('Completed {when}', { when: formatRelative(at, now) }),
+            ),
+            late && h('span', { class: 'tag late' }, t('late')),
         );
     } else {
         parts.push(
-            h('span', { class: `tag due${overdue ? ' late' : ''}` }, overdue ? `Overdue · ${formatDue(task, now)}` : formatDue(task, now)),
+            h(
+                'span',
+                { class: `tag due${overdue ? ' late' : ''}` },
+                overdue ? t('Overdue · {when}', { when: formatDue(task, now) }) : formatDue(task, now),
+            ),
         );
     }
     parts.push(
         h(
             'span',
-            { class: 'severity', title: `Severity ${task.severity} of ${TASKS.severity.max}` },
+            { class: 'severity', title: t('Severity {n} of {max}', { n: task.severity, max: TASKS.severity.max }) },
             '●'.repeat(task.severity) + '○'.repeat(TASKS.severity.max - task.severity),
         ),
     );
@@ -235,7 +244,11 @@ function meta(task, now, overdue) {
 function streakBadge(task, now, done) {
     const streak = streakOf(task, now);
     const state = done ? 'kept' : streak ? 'at-risk' : 'none';
-    const label = done ? `${streak}-day streak` : streak ? `${streak}-day streak, do it today to keep it` : 'No streak yet';
+    const label = done
+        ? tn(streak, '{n}-day streak', '{n}-day streak|plural')
+        : streak
+          ? tn(streak, '{n}-day streak, do it today to keep it', '{n}-day streak, do it today to keep it|plural')
+          : t('No streak yet');
     return h(
         'span',
         { class: `streak-badge ${state}`, title: label, 'aria-label': label },
@@ -250,17 +263,19 @@ function streakBadge(task, now, done) {
  */
 function gainBadge(gain, overdue) {
     const title = gain
-        ? `Completing it now adds ${gain} AP to tomorrow's gain${overdue ? ' (it stops blocking the whole day)' : ''}`
-        : 'Completing it now adds nothing to tomorrow (another task is overdue, or the effect rounds to 0)';
-    return h('span', { class: `gain-badge${gain ? '' : ' zero'}`, title }, `+${gain} AP`);
+        ? overdue
+            ? t("Completing it now adds {n} AP to tomorrow's gain (it stops blocking the whole day)", { n: gain })
+            : t("Completing it now adds {n} AP to tomorrow's gain", { n: gain })
+        : t('Completing it now adds nothing to tomorrow (another task is overdue, or the effect rounds to 0)');
+    return h('span', { class: `gain-badge${gain ? '' : ' zero'}`, title }, t('+{n} AP', { n: gain }));
 }
 
-const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+const relative = new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' });
 
 /** "just now", "5 minutes ago", "3 hours ago", "yesterday", "4 days ago", "2 months ago"… */
 function formatRelative(date, now) {
     const seconds = (now.getTime() - date.getTime()) / 1000;
-    if (seconds < 45) return 'just now';
+    if (seconds < 45) return t('just now');
     if (seconds < 3600) return relative.format(-Math.round(seconds / 60), 'minute');
     const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
     const days = Math.round((startOf(now) - startOf(date)) / 86400000);
@@ -274,12 +289,12 @@ function formatRelative(date, now) {
 /** "today 18:00", "tomorrow 09:00", "in 3 days", "Fri 14 Nov"… */
 function formatDue(task, now) {
     const due = new Date(task.dueAt);
-    const time = due.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = due.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const dayDiff = Math.round((new Date(due.getFullYear(), due.getMonth(), due.getDate()) - startOfToday) / 86400000);
-    if (dayDiff === 0) return `today ${time}`;
-    if (dayDiff === 1) return `tomorrow ${time}`;
-    if (dayDiff === -1) return `yesterday ${time}`;
-    if (dayDiff > 1 && daysLeft(task, now) < 7) return `in ${dayDiff} days`;
-    return due.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+    if (dayDiff === 0) return t('today {time}', { time });
+    if (dayDiff === 1) return t('tomorrow {time}', { time });
+    if (dayDiff === -1) return t('yesterday {time}', { time });
+    if (dayDiff > 1 && daysLeft(task, now) < 7) return t('in {n} days', { n: dayDiff });
+    return due.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' });
 }

@@ -8,6 +8,7 @@
 
 import { h } from './dom.js';
 import { prefs } from '../prefs.js';
+import { t } from '../i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** The knob turns this far either side of the middle, in degrees. */
@@ -31,10 +32,10 @@ export function clock(seconds) {
  * @returns {[string, string]} The two lines.
  */
 export function screenLines({ tracks, started, paused, title, at, of }) {
-    if (!tracks) return ['NO SIGNAL', '-:--'];
-    if (!started) return ['WARMIND RADIO', '▶ PRESS PLAY'];
-    if (paused) return [title ?? 'WARMIND RADIO', `❚❚ ${title ? clock(at) : 'PAUSED'}`];
-    if (!title) return ['TUNING…', '∙ ∙ ∙'];
+    if (!tracks) return [t('NO SIGNAL'), '-:--'];
+    if (!started) return ['WARMIND RADIO', `▶ ${t('PRESS PLAY')}`];
+    if (paused) return [title ?? 'WARMIND RADIO', `❚❚ ${title ? clock(at) : t('PAUSED')}`];
+    if (!title) return [t('TUNING…'), '∙ ∙ ∙'];
     return [title, `▶ ${clock(at)}${of ? ` / ${clock(of)}` : ''}`];
 }
 
@@ -71,9 +72,9 @@ export function createRadio(slot, music) {
             { type: 'button', class: `radio-key radio-${name}`, title: label, 'aria-label': label, 'data-music-control': '' },
             icon(ICONS[name]),
         );
-    const previous = key('previous', 'Previous track');
-    const playPause = key('play', 'Play music');
-    const next = key('next', 'Next track');
+    const previous = key('previous', t('Previous track'));
+    const playPause = key('play', t('Play music'));
+    const next = key('next', t('Next track'));
     previous.addEventListener('click', () => music.previous());
     playPause.addEventListener('click', () => music.toggle());
     next.addEventListener('click', () => music.next());
@@ -84,8 +85,8 @@ export function createRadio(slot, music) {
             class: 'radio-knob',
             role: 'slider',
             tabindex: '0',
-            title: 'Music volume (drag up or down)',
-            'aria-label': 'Music volume',
+            title: t('Music volume (drag up or down)'),
+            'aria-label': t('Music volume'),
             'aria-valuemin': '0',
             'aria-valuemax': '100',
             'data-music-control': '',
@@ -95,10 +96,10 @@ export function createRadio(slot, music) {
 
     const radio = h(
         'section',
-        { class: 'radio', 'aria-label': 'Radio' },
+        { class: 'radio', 'aria-label': t('Radio') },
         h('span', { class: 'radio-grille', 'aria-hidden': 'true' }),
         screen,
-        h('div', { class: 'radio-keys', role: 'group', 'aria-label': 'Music' }, previous, playPause, next),
+        h('div', { class: 'radio-keys', role: 'group', 'aria-label': t('Music') }, previous, playPause, next),
         knob,
     );
     slot.replaceChildren(radio);
@@ -132,7 +133,7 @@ export function createRadio(slot, music) {
         const playingNow = music.started() && !music.paused();
         radio.classList.toggle('on', playingNow);
         playPause.replaceChildren(icon(playingNow ? ICONS.pause : ICONS.play));
-        const label = playingNow ? 'Pause music' : 'Play music';
+        const label = playingNow ? t('Pause music') : t('Play music');
         playPause.title = label;
         playPause.setAttribute('aria-label', label);
         screen.setAttribute('aria-label', `${lines[0]}, ${lines[1]}`);

@@ -10,7 +10,8 @@ import { PROJECTS } from '/engine/config.js';
 import { isCompleted } from '/engine/tasks.js';
 import { h } from './dom.js';
 import { taskItem } from './tasks.js';
-import { medalSvg } from './medals.js';
+import { medalSvg, medalName } from './medals.js';
+import { t, tn, locale } from '../i18n.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -45,8 +46,8 @@ export function renderProjects(where, { projects, tasks, medals }, now, gains, c
                       'li',
                       { class: 'task-empty' },
                       medals.length
-                          ? 'No project under way. Start one to win another medal.'
-                          : 'No project yet. Group tasks with a due date into a project to win its medal.',
+                          ? t('No project under way. Start one to win another medal.')
+                          : t('No project yet. Group tasks with a due date into a project to win its medal.'),
                   ),
               ]),
     );
@@ -89,14 +90,17 @@ function projectItem(project, tasks, now, ctx, callbacks) {
                 {
                     type: 'button',
                     class: 'project-title',
-                    title: 'Rename the project, or change its medal',
+                    title: t('Rename the project, or change its medal'),
                     onclick: () => callbacks.onEdit(project.id),
                 },
                 project.title,
             ),
             h(
                 'span',
-                { class: 'project-count', title: `${progress.done} of ${progress.total} tasks done` },
+                {
+                    class: 'project-count',
+                    title: tn(progress.total, '{done} of {n} task done', '{done} of {n} tasks done', { done: progress.done }),
+                },
                 `${progress.done}/${progress.total}`,
             ),
             h(
@@ -104,8 +108,8 @@ function projectItem(project, tasks, now, ctx, callbacks) {
                 {
                     type: 'button',
                     class: 'add project-add',
-                    title: 'Add a task to this project',
-                    'aria-label': `Add a task to ${project.title}`,
+                    title: t('Add a task to this project'),
+                    'aria-label': t('Add a task to {project}', { project: project.title }),
                     onclick: () => callbacks.onAddTask(project.id),
                 },
                 '+',
@@ -115,8 +119,8 @@ function projectItem(project, tasks, now, ctx, callbacks) {
                 {
                     type: 'button',
                     class: 'task-delete',
-                    title: 'Delete the project',
-                    'aria-label': `Delete the project "${project.title}"`,
+                    title: t('Delete the project'),
+                    'aria-label': t('Delete the project "{project}"', { project: project.title }),
                     onclick: () => callbacks.onDelete(project.id),
                 },
                 '×',
@@ -130,7 +134,7 @@ function projectItem(project, tasks, now, ctx, callbacks) {
                 {
                     class: 'project-meter',
                     role: 'progressbar',
-                    'aria-label': `${project.title}: tasks done`,
+                    'aria-label': t('{project}: tasks done', { project: project.title }),
                     'aria-valuemin': '0',
                     'aria-valuemax': String(progress.total),
                     'aria-valuenow': String(progress.done),
@@ -143,22 +147,27 @@ function projectItem(project, tasks, now, ctx, callbacks) {
                     'span',
                     {
                         class: 'gain-badge project-points',
-                        title: `Completing the project brings ${worth} AP, the day after its last task is done (${PROJECTS.pointsPerSeverity} AP per severity point of each task). Its tasks add nothing to the daily points.`,
+                        title: t(
+                            'Completing the project brings {n} AP, the day after its last task is done ({per} AP per severity point of each task). Its tasks add nothing to the daily points.',
+                            { n: worth, per: PROJECTS.pointsPerSeverity },
+                        ),
                     },
-                    `+${worth} AP`,
+                    t('+{n} AP', { n: worth }),
                 ),
         ),
         h(
             'ul',
             { class: 'project-tasks', id: listId },
-            ...(own.length ? own.map((t) => taskItem(t, ctx)) : [h('li', { class: 'task-empty' }, 'Add tasks with +, or drag one here.')]),
+            ...(own.length
+                ? own.map((task) => taskItem(task, ctx))
+                : [h('li', { class: 'task-empty' }, t('Add tasks with +, or drag one here.'))]),
         ),
     );
 }
 
 /** The button that folds or unfolds a project's task list (in place). */
 function foldButton(project, isUnfolded, listId) {
-    const label = (open) => `${open ? 'Hide' : 'Show'} the tasks of ${project.title}`;
+    const label = (open) => t(open ? 'Hide the tasks of {project}' : 'Show the tasks of {project}', { project: project.title });
     const button = h(
         'button',
         {
@@ -167,7 +176,7 @@ function foldButton(project, isUnfolded, listId) {
             'aria-expanded': String(isUnfolded),
             'aria-controls': listId,
             'aria-label': label(isUnfolded),
-            title: isUnfolded ? 'Hide its tasks' : 'Show its tasks',
+            title: isUnfolded ? t('Hide its tasks') : t('Show its tasks'),
         },
         foldIcon(),
     );
@@ -177,12 +186,12 @@ function foldButton(project, isUnfolded, listId) {
         button.closest('.project').classList.toggle('unfolded', open);
         button.setAttribute('aria-expanded', String(open));
         button.setAttribute('aria-label', label(open));
-        button.title = open ? 'Hide its tasks' : 'Show its tasks';
+        button.title = open ? t('Hide its tasks') : t('Show its tasks');
     });
     return button;
 }
 
-const dayName = (day) => new Date(`${day}T12:00`).toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' });
+const dayName = (day) => new Date(`${day}T12:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'long', year: 'numeric' });
 
 /** The first medal shown (0: the latest), how many fit, and what was drawn last (to redraw). */
 let first = 0;
@@ -248,16 +257,20 @@ function renderMedalCase(container, medals, tasks) {
             },
             glyph,
         );
-    container.setAttribute('aria-label', `${medals.length} medal${medals.length > 1 ? 's' : ''} won`);
+    container.setAttribute('aria-label', tn(medals.length, '{n} medal won', '{n} medals won'));
     container.replaceChildren(
-        arrow(-1, 'Newer medal', '‹', first === 0),
+        arrow(-1, t('Newer medal'), '‹', first === 0),
         ...sorted.slice(first, first + size).map((m) => {
             const button = h(
                 'button',
                 {
                     type: 'button',
                     class: 'medal-case-item',
-                    'aria-label': `${m.design.name}, won for "${m.title}" on ${dayName(m.awardedOn)}`,
+                    'aria-label': t('{medal}, won for "{title}" on {date}', {
+                        medal: medalName(m.design),
+                        title: m.title,
+                        date: dayName(m.awardedOn),
+                    }),
                     'aria-describedby': 'medal-card',
                 },
                 medalSvg(m.design),
@@ -274,7 +287,7 @@ function renderMedalCase(container, medals, tasks) {
             button.addEventListener('blur', hideCard);
             return button;
         }),
-        arrow(1, 'Older medal', '›', first + size >= sorted.length),
+        arrow(1, t('Older medal'), '›', first + size >= sorted.length),
     );
 }
 
@@ -291,15 +304,15 @@ function showCard(anchor, medal, tasks) {
         document.body.append(card);
     }
     // The titles kept with the medal (or, for an older one, its tasks as they are)
-    const titles = medal.taskTitles?.length ? medal.taskTitles : tasksOf(medal.projectId, tasks).map((t) => t.title);
+    const titles = medal.taskTitles?.length ? medal.taskTitles : tasksOf(medal.projectId, tasks).map((x) => x.title);
     card.replaceChildren(
         h('div', { class: 'medal-card-medal' }, medalSvg(medal.design)),
         h(
             'div',
             { class: 'medal-card-text' },
-            h('strong', { class: 'medal-card-name' }, medal.design.name),
-            h('span', { class: 'medal-card-for' }, `For "${medal.title}", ${dayName(medal.awardedOn)}`),
-            h('ul', { class: 'medal-card-tasks' }, ...titles.map((t) => h('li', {}, t))),
+            h('strong', { class: 'medal-card-name' }, medalName(medal.design)),
+            h('span', { class: 'medal-card-for' }, t('For "{title}", {date}', { title: medal.title, date: dayName(medal.awardedOn) })),
+            h('ul', { class: 'medal-card-tasks' }, ...titles.map((x) => h('li', {}, x))),
         ),
     );
     card.hidden = false;

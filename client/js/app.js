@@ -42,6 +42,8 @@ import { now as clockNow, canSkip, skipDays, skippedDays } from './clock.js';
 import { createTask, updateTask, toggleDone, isDoneToday, dayKey } from '/engine/tasks.js';
 import { estimateToday, completionGains } from '/engine/tick.js';
 import { createProject, renameProject, deleteProject, tasksOf, moveTask, moveError, projectsCompleting } from '/engine/projects.js';
+import { t, tn, locale, translateMessage, localName } from './i18n.js';
+import { medalName } from './ui/medals.js';
 
 const seedInput = /** @type {HTMLInputElement} */ (document.getElementById('seed'));
 /** The generated map, and the same map with the campaign's current owners. */
@@ -75,7 +77,7 @@ const game = createGameController({
     getMap: () => map,
     info: document.getElementById('province-info'),
     // The orders of the selected unit, shown in the province card
-    actionBar: h('div', { class: 'unit-actions', role: 'group', 'aria-label': 'Unit orders' }),
+    actionBar: h('div', { class: 'unit-actions', role: 'group', 'aria-label': t('Unit orders') }),
     notify,
     battle: createBattleDialog(document.getElementById('battle-dialog')),
 });
@@ -105,6 +107,8 @@ async function load(options, setup = null) {
     }
 
     baseMap = applyVision(generateMap(options), prefs.get().vision);
+    // Seas, ranges and unnamed provinces named in the player's language
+    for (const p of baseMap.provinces) p.name = localName(p.name);
     map = null;
     mapCampaign = null;
     game.reset();
@@ -115,6 +119,8 @@ async function load(options, setup = null) {
     if (!setup) syncMap();
     renderAll();
     const mapEl = document.getElementById('map');
+    // (the label is drawn by the style sheet, in the player's language)
+    mapEl.style.setProperty('--drawing-label', JSON.stringify(t('Drawing the map…')));
     mapEl.classList.add('drawing');
     for (const step of [foreignRing, riversOf, settlementsOf]) {
         await breathe();
@@ -165,23 +171,23 @@ const taskDialog = createTaskDialog(
     document.getElementById('task-dialog'),
     (fields, id) => {
         const now = clockNow();
-        const before = id ? store.get().tasks.find((t) => t.id === id) : null;
+        const before = id ? store.get().tasks.find((x) => x.id === id) : null;
         setTasks((tasks) =>
-            id ? tasks.map((t) => (t.id === id ? updateTask(t, fields) : t)) : [...tasks, createTask(fields, { id: newId(), now })],
+            id ? tasks.map((x) => (x.id === id ? updateTask(x, fields) : x)) : [...tasks, createTask(fields, { id: newId(), now })],
         );
         const to = fields.recurring ? null : (fields.projectId ?? null);
         const moved = before && (before.projectId ?? null) !== to;
         const heading = moved
             ? to
-                ? `Moved to ${projectTitle(to)}`
-                : 'Moved to the todo list'
+                ? t('Moved to {project}', { project: projectTitle(to) })
+                : t('Moved to the todo list')
             : id
-              ? 'Task updated'
+              ? t('Task updated')
               : to
-                ? `New task in ${projectTitle(to)}`
+                ? t('New task in {project}', { project: projectTitle(to) })
                 : fields.recurring
-                  ? 'New daily task'
-                  : 'New task';
+                  ? t('New daily task')
+                  : t('New task');
         notify(fields.title.trim(), 'info', heading);
         // A new task, or one moved to another list: show it there
         if (!id || moved || Boolean(before.recurring) !== Boolean(fields.recurring)) views.show(pageOf({ ...fields, projectId: to }));
@@ -211,7 +217,7 @@ const projectDialog = createProjectDialog(
                 ? s.projects.map((p) => (p.id === id ? renameProject(p, fields) : p))
                 : [...s.projects, createProject(fields, { id: newId(), now: clockNow() })],
         }));
-        notify(fields.title.trim(), 'info', id ? 'Project updated' : 'New project');
+        notify(fields.title.trim(), 'info', id ? t('Project updated') : t('New project'));
     },
     // Every medal differs from the others: those to win and those won
     () => [...store.get().projects.map((p) => p.medal), ...store.get().medals.map((m) => m.design)],
@@ -227,14 +233,19 @@ const projectCallbacks = {
         if (!project) return;
         const count = tasksOf(id, tasks).length;
         askConfirm({
-            title: 'Delete project',
-            message: `"${project.title}" and its medal will be deleted.${count ? ` Its ${count === 1 ? 'task goes' : `${count} tasks go`} back to the task lists.` : ''}`,
-            confirm: 'Delete',
+            title: t('Delete project'),
+            message: [
+                t('"{title}" and its medal will be deleted.', { title: project.title }),
+                count && tn(count, 'Its task goes back to the task lists.', 'Its {n} tasks go back to the task lists.'),
+            ]
+                .filter(Boolean)
+                .join(' '),
+            confirm: t('Delete'),
             danger: true,
         }).then((yes) => {
             if (!yes) return;
             store.update((s) => ({ ...s, ...deleteProject(s, id) }));
-            notify(project.title, 'info', 'Project deleted');
+            notify(project.title, 'info', t('Project deleted'));
         });
     },
 };
@@ -244,19 +255,19 @@ document.querySelector('[data-add-project]').addEventListener('click', projectCa
 setupTaskDrag(document.getElementById('sidebar'), {
     openList: views.show,
     check: (taskId, projectId) => {
-        const task = store.get().tasks.find((t) => t.id === taskId);
+        const task = store.get().tasks.find((x) => x.id === taskId);
         if (!task || (task.projectId ?? null) === projectId) return undefined;
         return moveError(task, projectId, store.get().projects, clockNow());
     },
     onMove: (taskId, projectId) => {
-        const task = store.get().tasks.find((t) => t.id === taskId);
+        const task = store.get().tasks.find((x) => x.id === taskId);
         setTasks((tasks) => moveTask(tasks, taskId, projectId, store.get().projects, clockNow()));
         playStack();
-        notify(task.title, 'info', projectId ? `Moved to ${projectTitle(projectId)}` : 'Moved to the todo list');
+        notify(task.title, 'info', projectId ? t('Moved to {project}', { project: projectTitle(projectId) }) : t('Moved to the todo list'));
     },
     onRefused: (message) => {
         playRefused();
-        notify(message, 'error', 'Cannot move it there');
+        notify(translateMessage(message), 'error', t('Cannot move it there'));
     },
 });
 // Every popup closes when clicking outside it (like Escape)
@@ -264,28 +275,33 @@ for (const dialog of document.querySelectorAll('dialog.modal')) closeOnBackdrop(
 
 const taskCallbacks = {
     onToggle: (id) => {
-        const before = store.get().tasks.find((t) => t.id === id);
+        const before = store.get().tasks.find((x) => x.id === id);
         if (!before) return;
         const now = clockNow();
         const wasDone = before.recurring ? isDoneToday(before, now) : before.completedAt !== null;
         const gain = wasDone ? 0 : gainOf(id);
-        setTasks((tasks) => tasks.map((t) => (t.id === id ? toggleDone(t, now) : t)));
-        if (wasDone) notify(before.title, 'info', 'Marked as not done');
-        else notify(`${before.title}${gain > 0 ? ` (+${gain} AP)` : ''}`, 'success', before.recurring ? 'Done for today' : 'Task done');
+        setTasks((tasks) => tasks.map((x) => (x.id === id ? toggleDone(x, now) : x)));
+        if (wasDone) notify(before.title, 'info', t('Marked as not done'));
+        else
+            notify(
+                `${before.title}${gain > 0 ? ` (${t('+{n} AP', { n: gain })})` : ''}`,
+                'success',
+                before.recurring ? t('Done for today') : t('Task done'),
+            );
     },
-    onEdit: (id) => taskDialog.open(store.get().tasks.find((t) => t.id === id)),
+    onEdit: (id) => taskDialog.open(store.get().tasks.find((x) => x.id === id)),
     onDelete: (id) => {
-        const task = store.get().tasks.find((t) => t.id === id);
+        const task = store.get().tasks.find((x) => x.id === id);
         if (!task) return;
         askConfirm({
-            title: 'Delete task',
-            message: `"${task.title}" will be deleted for good.`,
-            confirm: 'Delete',
+            title: t('Delete task'),
+            message: t('"{title}" will be deleted for good.', { title: task.title }),
+            confirm: t('Delete'),
             danger: true,
         }).then((yes) => {
             if (!yes) return;
-            setTasks((tasks) => tasks.filter((t) => t.id !== id));
-            notify(task.title, 'info', 'Task deleted');
+            setTasks((tasks) => tasks.filter((x) => x.id !== id));
+            notify(task.title, 'info', t('Task deleted'));
         });
     },
 };
@@ -316,7 +332,12 @@ function settle() {
         if (state !== store.get()) store.update(() => state);
         // Medals without a report (no day to settle): a notice each
         if (!settlement) {
-            for (const m of medals) notify(`For "${m.title}"${m.points ? `, and +${m.points} AP` : ''}`, 'success', `${m.design.name} won`);
+            for (const m of medals)
+                notify(
+                    m.points ? t('For "{title}", and +{n} AP', { title: m.title, n: m.points }) : t('For "{title}"', { title: m.title }),
+                    'success',
+                    t('{medal} won', { medal: medalName(m.design) }),
+                );
             if (medals.length) playMedal();
         }
         const items = settlement ? [{ id: state.ledger.settledThrough, ...settlement }] : [];
@@ -366,7 +387,7 @@ function renderDate(now) {
     const days = started ? Math.round((new Date(`${dayKey(now)}T12:00`) - new Date(`${started}T12:00`)) / 86400000) : 0;
     turnEl.textContent = String(Math.max(0, days) + 1);
     campaignDateEl.dateTime = dayKey(now);
-    campaignDateEl.textContent = now.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    campaignDateEl.textContent = now.toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function renderAll() {
@@ -382,7 +403,7 @@ function renderAll() {
         tasks,
         provincesOwned: context.provincesOwned,
         // (a project's tasks count for nothing in the day: the project pays)
-        completedToday: tasks.filter((t) => !t.projectId && isDoneToday(t, now)).length,
+        completedToday: tasks.filter((x) => !x.projectId && isDoneToday(x, now)).length,
         projects: projectsCompleting(projects, tasks, now),
     });
 }
@@ -424,8 +445,10 @@ if (session) {
     const dateEl = badge.querySelector('[data-session-date]');
     const showDate = () => {
         const days = skippedDays();
-        dateEl.textContent = `${clockNow().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}${days ? ` (+${days} d)` : ''}`;
-        dateEl.title = days ? `Clock moved ${days} day${days > 1 ? 's' : ''} ahead of real time` : 'Real date';
+        dateEl.textContent = `${clockNow().toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' })}${days ? ` (+${t('{n} d', { n: days })})` : ''}`;
+        dateEl.title = days
+            ? tn(days, 'Clock moved {n} day ahead of real time', 'Clock moved {n} days ahead of real time')
+            : t('Real date');
     };
     const skip = badge.querySelector('[data-session-skip]');
     skip.hidden = !canSkip;
@@ -467,11 +490,11 @@ document.querySelector('[data-logout]').addEventListener('click', async (e) => {
 // Save indicator next to the user name
 const saveEl = document.querySelector('[data-save-status]');
 const SAVE_LABELS = {
-    saved: ['Saved', 'Your game is saved on the server.'],
-    saving: ['Saving…', 'Saving your game.'],
-    offline: ['Offline', 'Could not reach the server: your changes are kept and will be saved when it is back.'],
-    conflict: ['Reloading…', 'Your game was saved from another device: loading that version.'],
-    local: ['Test session', 'Test sessions are kept in this browser only.'],
+    saved: [t('Saved'), t('Your game is saved on the server.')],
+    saving: [t('Saving…'), t('Saving your game.')],
+    offline: [t('Offline'), t('Could not reach the server: your changes are kept and will be saved when it is back.')],
+    conflict: [t('Reloading…'), t('Your game was saved from another device: loading that version.')],
+    local: [t('Test session'), t('Test sessions are kept in this browser only.')],
 };
 saveStatus.subscribe((s) => {
     const [label, title] = SAVE_LABELS[s];
@@ -496,16 +519,16 @@ const settings = createSettingsDialog(
     {
         async onReset() {
             const yes = await askConfirm({
-                title: 'Reset account',
-                message: 'Your tasks, points and campaign will be wiped for good, and you will set up a new game.',
-                confirm: 'Reset',
+                title: t('Reset account'),
+                message: t('Your tasks, points and campaign will be wiped for good, and you will set up a new game.'),
+                confirm: t('Reset'),
                 danger: true,
             });
             if (!yes) return;
             try {
                 if (!session) await resetSave();
             } catch (err) {
-                notify(err.message, 'error', 'Could not reset');
+                notify(err.message, 'error', t('Could not reset'));
                 return;
             }
             stopSaving();
@@ -515,7 +538,7 @@ const settings = createSettingsDialog(
             location.replace(url);
         },
         async onDelete(password) {
-            if (!password) throw new Error('Type your password.');
+            if (!password) throw new Error(t('Type your password.'));
             await deleteAccount(password);
             stopSaving();
             location.replace('/login/');

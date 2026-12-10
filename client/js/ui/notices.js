@@ -6,6 +6,7 @@
  */
 
 import { h } from './dom.js';
+import { t } from '../i18n.js';
 
 const MAX = 4;
 const LIFETIME_MS = 4500;
@@ -27,7 +28,7 @@ export function createNotices(container) {
     return (message, kind = 'info', title = null) => {
         const slip = h(
             'div',
-            { class: `notice ${kind}`, role: kind === 'error' ? 'alert' : null, title: 'Click to dismiss' },
+            { class: `notice ${kind}`, role: kind === 'error' ? 'alert' : null, title: t('Click to dismiss') },
             title && h('strong', { class: 'notice-title' }, title),
             h('span', { class: 'notice-text' }, message),
         );

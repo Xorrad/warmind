@@ -1,11 +1,12 @@
 /**
- * @file The settings popup: sound volumes and colour vision (kept on this
- * device), and the account: start over (reset) or delete it.
+ * @file The settings popup: sound volumes, language and colour vision
+ * (kept on this device), and the account: start over (reset) or delete it.
  */
 
 import { prefs } from '../prefs.js';
 import { VISIONS } from '../colors.js';
 import { h } from './dom.js';
+import { t, LANGUAGES, language, setLanguage } from '../i18n.js';
 
 /**
  * Wire the settings popup.
@@ -39,13 +40,28 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, mu
     const showMusic = () => {
         const track = music?.current();
         musicHint.textContent = !music?.tracks().length
-            ? 'No music yet.'
+            ? t('No music yet.')
             : track
-              ? `Now playing: ${track.title}${track.credit ? ` (${track.credit})` : ''}.`
-              : 'Music plays after your first click, with a pause between tracks.';
+              ? t('Now playing: {track}.', { track: `${track.title}${track.credit ? ` (${track.credit})` : ''}` })
+              : t('Music plays after your first click, with a pause between tracks.');
     };
     music?.onChange(showMusic);
     showMusic();
+
+    // Language: each in its own name; the page reloads in it
+    dialog
+        .querySelector('[data-language] legend')
+        .after(
+            h(
+                'div',
+                { class: 'choices' },
+                ...Object.entries(LANGUAGES).map(([value, l]) =>
+                    h('label', { lang: value }, h('input', { type: 'radio', name: 'language', value }), ` ${l.label}`),
+                ),
+            ),
+        );
+    const languages = [...dialog.querySelectorAll('input[name="language"]')];
+    for (const input of languages) input.addEventListener('change', () => setLanguage(input.value));
 
     // Colour vision: the map follows at once
     const visionHint = dialog.querySelector('[data-vision-hint]');
@@ -56,14 +72,14 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, mu
                 'div',
                 { class: 'choices' },
                 ...Object.entries(VISIONS).map(([value, v]) =>
-                    h('label', { title: v.hint }, h('input', { type: 'radio', name: 'vision', value }), ` ${v.label}`),
+                    h('label', { title: t(v.hint) }, h('input', { type: 'radio', name: 'vision', value }), ` ${t(v.label)}`),
                 ),
             ),
         );
     const visions = [...dialog.querySelectorAll('input[name="vision"]')];
     const showVision = (vision) => {
         for (const input of visions) input.checked = input.value === vision;
-        visionHint.textContent = VISIONS[vision].hint;
+        visionHint.textContent = t(VISIONS[vision].hint);
     };
     for (const input of visions) {
         input.addEventListener('change', () => {
@@ -113,6 +129,7 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, mu
             }
             background.checked = p.musicInBackground;
             showVision(p.vision);
+            for (const input of languages) input.checked = input.value === language();
             deleteForm.hidden = true;
             deleteOpen.hidden = false;
             password.value = '';

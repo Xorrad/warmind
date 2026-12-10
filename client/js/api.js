@@ -2,8 +2,11 @@
  * @file Fetch wrappers for auth, campaign and tasks endpoints.
  *
  * Every call sends JSON and returns the parsed body; failures throw an
- * Error carrying the server's message and the HTTP status.
+ * Error carrying the server's message (in the player's language) and the
+ * HTTP status.
  */
+
+import { translateMessage } from './i18n.js';
 
 async function call(method, path, body) {
     const res = await fetch(path, {
@@ -15,7 +18,7 @@ async function call(method, path, body) {
     const text = await res.text();
     const data = text ? JSON.parse(text) : null;
     if (!res.ok) {
-        const err = new Error(data?.error ?? `${method} ${path} failed (${res.status})`);
+        const err = new Error(data?.error ? translateMessage(data.error) : `${method} ${path} failed (${res.status})`);
         err.status = res.status;
         err.body = data;
         throw err;

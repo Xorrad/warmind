@@ -8,8 +8,9 @@ import { validateTask } from '/engine/tasks.js';
 import { validateProject, moveError, isOpen, canJoin, isLocked } from '/engine/projects.js';
 import { uniqueMedal, designMedal } from '/engine/medals.js';
 import { PROJECTS } from '/engine/config.js';
-import { medalSvg } from './medals.js';
+import { medalSvg, medalName as shownName } from './medals.js';
 import { now } from '../clock.js';
+import { t, translateMessage } from '../i18n.js';
 
 /** Value for a datetime-local input, in local time. */
 function toLocalInput(date) {
@@ -108,8 +109,8 @@ export function createTaskDialog(dialog, onSave, getProjects = () => []) {
         const own = editing?.projectId ? projects.find((p) => p.id === editing.projectId) : null;
         const choices = projects.filter((p) => isOpen(p) || p === own);
         fields.projectId.replaceChildren(
-            new Option('None (todo list)', ''),
-            ...choices.map((p) => new Option(isOpen(p) ? p.title : `${p.title} (completed)`, p.id)),
+            new Option(t('None (todo list)'), ''),
+            ...choices.map((p) => new Option(isOpen(p) ? p.title : t('{project} (completed)', { project: p.title }), p.id)),
         );
         fields.projectId.value = selected ?? '';
         // (a daily task being made one-off may still join one)
@@ -119,13 +120,13 @@ export function createTaskDialog(dialog, onSave, getProjects = () => []) {
         fields.projectId.disabled = Boolean(locked);
         projectHint.textContent =
             own && !isOpen(own)
-                ? 'The project is completed: the task stays with it.'
+                ? t('The project is completed: the task stays with it.')
                 : doneBefore
-                  ? 'Done on an earlier day: the task stays with its project.'
+                  ? t('Done on an earlier day: the task stays with its project.')
                   : locked
-                    ? 'Only tasks still to do can join a project.'
+                    ? t('Only tasks still to do can join a project.')
                     : choices.length
-                      ? 'A project completes the day after its last task is done.'
+                      ? t('A project completes the day after its last task is done.')
                       : '';
         // No project at all: the field is not worth showing
         if (!choices.length) fields.projectId.replaceChildren();
@@ -135,7 +136,7 @@ export function createTaskDialog(dialog, onSave, getProjects = () => []) {
     function showErrors(errors) {
         for (const out of dialog.querySelectorAll('[data-error]')) {
             const name = out.dataset.error;
-            out.textContent = errors[name] ?? '';
+            out.textContent = translateMessage(errors[name] ?? '');
             const input = fields[name];
             if (input instanceof HTMLInputElement) {
                 input.toggleAttribute('aria-invalid', Boolean(errors[name]));
@@ -166,9 +167,10 @@ export function createTaskDialog(dialog, onSave, getProjects = () => []) {
         if (!values.recurring && !errors.dueAt) {
             // A new due date must be ahead; an old task may keep its own
             const unchanged = editingDue !== null && Date.parse(values.dueAt) === Date.parse(editingDue);
-            if (!unchanged && Date.parse(values.dueAt) <= now().getTime()) errors.dueAt = 'That date has already passed: pick a later one.';
+            if (!unchanged && Date.parse(values.dueAt) <= now().getTime())
+                errors.dueAt = t('That date has already passed: pick a later one.');
         }
-        if (!values.recurring && fields.dueAt.validity.badInput) errors.dueAt = 'Fill in the whole date and time.';
+        if (!values.recurring && fields.dueAt.validity.badInput) errors.dueAt = t('Fill in the whole date and time.');
         // The project (the same rules as the game's)
         const asTask = editing
             ? { ...editing, recurring: values.recurring }
@@ -202,7 +204,7 @@ export function createTaskDialog(dialog, onSave, getProjects = () => []) {
             editingId = task?.id ?? null;
             editing = task;
             editingDue = task?.dueAt ?? null;
-            heading.textContent = task ? 'Edit task' : kind === 'daily' ? 'New daily task' : 'New task';
+            heading.textContent = task ? t('Edit task') : kind === 'daily' ? t('New daily task') : t('New task');
             const defaultDue = now();
             defaultDue.setDate(defaultDue.getDate() + 1);
             defaultDue.setHours(23, 59, 0, 0);
@@ -251,17 +253,19 @@ export function createProjectDialog(dialog, onSave, takenDesigns = () => []) {
     /** The design's own name (the name given, if any, is in the field). */
     const ownName = () => designMedal(design.seed).name;
     const nameOf = () => medalName.value.trim() || ownName();
+    // (the design's own name, in the player's language)
+    const shown = () => medalName.value.trim() || shownName(designMedal(design.seed));
     const showMedal = () => {
-        preview.replaceChildren(medalSvg(design, nameOf()));
-        medalName.placeholder = ownName();
+        preview.replaceChildren(medalSvg(design, shown()));
+        medalName.placeholder = shownName(designMedal(design.seed));
     };
-    medalName.addEventListener('input', () => preview.firstElementChild?.setAttribute('aria-label', nameOf()));
+    medalName.addEventListener('input', () => preview.firstElementChild?.setAttribute('aria-label', shown()));
     dialog.querySelector('[data-medal-reroll]').addEventListener('click', () => {
         design = uniqueMedal(medalSeed(), [...others, design]);
         showMedal();
     });
     const show = (message) => {
-        error.textContent = message ?? '';
+        error.textContent = translateMessage(message ?? '');
         title.toggleAttribute('aria-invalid', Boolean(message));
     };
     if (!error.id) error.id = 'project-error-title';
@@ -279,7 +283,7 @@ export function createProjectDialog(dialog, onSave, takenDesigns = () => []) {
     return {
         open(project = null) {
             editingId = project?.id ?? null;
-            heading.textContent = project ? 'Edit project' : 'New project';
+            heading.textContent = project ? t('Edit project') : t('New project');
             title.value = project?.title ?? '';
             const taken = takenDesigns();
             others = project ? taken.filter((d) => d !== project.medal) : taken;
@@ -311,7 +315,7 @@ export function createConfirmDialog(dialog) {
         resolve?.(dialog.returnValue === 'confirm');
         resolve = null;
     });
-    return ({ title: heading, message: text, confirm = 'Confirm', danger = false }) => {
+    return ({ title: heading, message: text, confirm = t('Confirm'), danger = false }) => {
         // A popup still open answers "no" before the new question
         if (dialog.open) dialog.close();
         title.textContent = heading;

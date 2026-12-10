@@ -8,6 +8,10 @@
 
 import { getMe, getChallenge, login, register } from './api.js';
 import { setupPaper } from './ui/paper.js';
+import { t, translatePage } from './i18n.js';
+
+// The page in the player's language
+translatePage();
 
 // Torn paper edges for every sheet and button, as they appear
 setupPaper();
@@ -47,12 +51,12 @@ let solving = null;
 /** Fetch and solve a fresh challenge (once per form submission). */
 function prepareChallenge() {
     if (solving) return solving;
-    verify.textContent = 'Checking your browser…';
+    verify.textContent = t('Checking your browser…');
     verify.className = 'auth-verify';
     solving = getChallenge()
         .then(async (challenge) => ({ challenge, nonce: await solveChallenge(challenge), receivedAt: Date.now() }))
         .then((solution) => {
-            verify.textContent = '✓ Browser checked';
+            verify.textContent = `✓ ${t('Browser checked')}`;
             verify.className = 'auth-verify done';
             return solution;
         })
@@ -94,9 +98,9 @@ forms.login.addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = forms.login.elements;
     if (!f.username.value.trim() || !f.password.value)
-        return fail(forms.login, 'Enter your username and password.', f.username.value.trim() ? 'password' : 'username');
+        return fail(forms.login, t('Enter your username and password.'), f.username.value.trim() ? 'password' : 'username');
     fail(forms.login, '');
-    setBusy(forms.login, true, 'Logging in…');
+    setBusy(forms.login, true, t('Logging in…'));
     try {
         const remember = f.remember.checked;
         await login({ username: f.username.value.trim(), password: f.password.value, remember, website: f.website.value });
@@ -105,7 +109,7 @@ forms.login.addEventListener('submit', async (e) => {
     } catch (err) {
         fail(forms.login, err.message, 'password');
         f.password.value = '';
-        setBusy(forms.login, false, 'Log in');
+        setBusy(forms.login, false, t('Log in'));
     }
 });
 
@@ -114,11 +118,11 @@ forms.register.addEventListener('submit', async (e) => {
     const f = forms.register.elements;
     const username = f.username.value.trim();
     if (!/^[A-Za-z0-9_-]{3,24}$/.test(username))
-        return fail(forms.register, 'Usernames are 3 to 24 letters, digits, "_" or "-".', 'username');
-    if (f.password.value.length < 8) return fail(forms.register, 'Passwords need at least 8 characters.', 'password');
-    if (f.password.value !== f.confirm.value) return fail(forms.register, 'The passwords do not match.', 'confirm');
+        return fail(forms.register, t('Usernames are 3 to 24 letters, digits, "_" or "-".'), 'username');
+    if (f.password.value.length < 8) return fail(forms.register, t('Passwords need at least 8 characters.'), 'password');
+    if (f.password.value !== f.confirm.value) return fail(forms.register, t('The passwords do not match.'), 'confirm');
     fail(forms.register, '');
-    setBusy(forms.register, true, 'Creating account…');
+    setBusy(forms.register, true, t('Creating account…'));
     try {
         const { challenge, nonce, receivedAt } = await prepareChallenge();
         // The server refuses challenges answered within 2 s (scripted
@@ -132,7 +136,7 @@ forms.register.addEventListener('submit', async (e) => {
         solving = null;
         prepareChallenge().catch(() => {});
         fail(forms.register, err.message, err.status === 409 ? 'username' : undefined);
-        setBusy(forms.register, false, 'Create account');
+        setBusy(forms.register, false, t('Create account'));
     }
 });
 

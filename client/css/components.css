@@ -1997,7 +1997,7 @@ input[type='radio'] {
 
 /* While the map is being drawn (its lands, rivers and roads take a moment) */
 .map.drawing .map-print::before {
-    content: 'Drawing the map…';
+    content: var(--drawing-label, 'Drawing the map…');
     position: absolute;
     inset: 0;
     display: grid;

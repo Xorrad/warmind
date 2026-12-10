@@ -2,8 +2,9 @@
  * @file "While you were away" popup: what the settled days brought.
  */
 
-import { medalSvg } from './medals.js';
+import { medalSvg, medalName } from './medals.js';
 import { h } from './dom.js';
+import { t, tn, tParts, locale, localName } from '../i18n.js';
 
 /**
  * @param {HTMLDialogElement} dialog
@@ -40,7 +41,7 @@ export function createDispatchDialog(dialog) {
                 {
                     type: 'button',
                     class: 'place',
-                    title: `Show ${name(id)} on the map`,
+                    title: t('Show {province} on the map', { province: name(id) }),
                     onclick: () => {
                         picked = id;
                         dialog.close();
@@ -48,7 +49,7 @@ export function createDispatchDialog(dialog) {
                 },
                 name(id),
             );
-        const date = (day) => new Date(`${day}T12:00`).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+        const date = (day) => new Date(`${day}T12:00`).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
 
         const sections = [];
         // The days, then the projects completed (their points come with their medal)
@@ -58,16 +59,25 @@ export function createDispatchDialog(dialog) {
             h(
                 'section',
                 {},
-                h('h3', {}, 'Action points'),
+                h('h3', {}, t('Action points')),
                 h(
                     'ul',
                     {},
                     ...granted.map((g) =>
-                        h('li', {}, `${date(g.day)}: `, h('strong', { class: g.points ? 'pos' : 'neg' }, `+${g.points} AP`)),
+                        h('li', {}, `${date(g.day)}: `, h('strong', { class: g.points ? 'pos' : 'neg' }, t('+{n} AP', { n: g.points }))),
                     ),
-                    ...paid.map((m) => h('li', {}, `Project "${m.title}" completed: `, h('strong', { class: 'pos' }, `+${m.points} AP`))),
+                    ...paid.map((m) =>
+                        h(
+                            'li',
+                            {},
+                            ...tParts('Project "{title}" completed: {points}', {
+                                title: m.title,
+                                points: h('strong', { class: 'pos' }, t('+{n} AP', { n: m.points })),
+                            }),
+                        ),
+                    ),
                 ),
-                granted.length + paid.length > 1 && h('p', { class: 'dispatch-total' }, `Total: +${total} AP`),
+                granted.length + paid.length > 1 && h('p', { class: 'dispatch-total' }, t('Total: +{n} AP', { n: total })),
             ),
         );
 
@@ -77,7 +87,7 @@ export function createDispatchDialog(dialog) {
                 h(
                     'section',
                     { class: 'dispatch-medals' },
-                    h('h3', {}, medals.length > 1 ? 'Medals' : 'Medal'),
+                    h('h3', {}, medals.length > 1 ? t('Medals') : t('Medal')),
                     h(
                         'ul',
                         {},
@@ -89,8 +99,11 @@ export function createDispatchDialog(dialog) {
                                 h(
                                     'span',
                                     {},
-                                    h('strong', {}, m.design.name),
-                                    ` for completing "${m.title}" (${m.tasks} task${m.tasks > 1 ? 's' : ''})`,
+                                    ...tParts('{medal} for completing "{title}" ({tasks})', {
+                                        medal: h('strong', {}, medalName(m.design)),
+                                        title: m.title,
+                                        tasks: tn(m.tasks, '{n} task', '{n} tasks'),
+                                    }),
                                 ),
                             ),
                         ),
@@ -106,7 +119,7 @@ export function createDispatchDialog(dialog) {
             h(
                 'section',
                 {},
-                h('h3', {}, 'Your front'),
+                h('h3', {}, t('Your front')),
                 onUs.length
                     ? h(
                           'ul',
@@ -117,16 +130,20 @@ export function createDispatchDialog(dialog) {
                                   { class: r.captured ? 'neg' : 'pos' },
                                   swatch(r.attackerFaction),
                                   ...(r.captured
-                                      ? [
-                                            `${map.factions[r.attackerFaction].name} ${r.unopposed ? 'took undefended' : 'captured'} `,
-                                            place(r.province),
-                                        ]
-                                      : [place(r.province), ` held against the ${map.factions[r.attackerFaction].name}`]),
+                                      ? tParts(r.unopposed ? '{faction} took undefended {province}' : '{faction} captured {province}', {
+                                            faction: t(map.factions[r.attackerFaction].name),
+                                            province: place(r.province),
+                                        })
+                                      : tParts('{province} held against the {faction}', {
+                                            faction: t(map.factions[r.attackerFaction].name),
+                                            province: place(r.province),
+                                        })),
                               ),
                           ),
                       )
-                    : h('p', { class: 'dispatch-quiet' }, 'No attack on your land.'),
-                lostUnits.length > 0 && h('p', { class: 'neg' }, `Units lost: ${lostUnits.map((o) => o.name).join(', ')}.`),
+                    : h('p', { class: 'dispatch-quiet' }, t('No attack on your land.')),
+                lostUnits.length > 0 &&
+                    h('p', { class: 'neg' }, t('Units lost: {units}.', { units: lostUnits.map((o) => localName(o.name)).join(', ') })),
             ),
         );
 
@@ -142,7 +159,7 @@ export function createDispatchDialog(dialog) {
                 h(
                     'section',
                     {},
-                    h('h3', {}, 'Elsewhere'),
+                    h('h3', {}, t('Elsewhere')),
                     h(
                         'ul',
                         {},
@@ -152,7 +169,15 @@ export function createDispatchDialog(dialog) {
                                 'li',
                                 {},
                                 swatch(attacker),
-                                `${map.factions[attacker].name} took ${provinces.length} province${provinces.length > 1 ? 's' : ''} from the ${map.factions[defender].name}`,
+                                tn(
+                                    provinces.length,
+                                    '{attacker} took {n} province from the {defender}',
+                                    '{attacker} took {n} provinces from the {defender}',
+                                    {
+                                        attacker: t(map.factions[attacker].name),
+                                        defender: t(map.factions[defender].name),
+                                    },
+                                ),
                                 h('small', {}, ' (', ...provinces.flatMap((id, i) => (i ? [', ', place(id)] : [place(id)])), ')'),
                             );
                         }),
