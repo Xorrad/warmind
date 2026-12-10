@@ -4410,3 +4410,21 @@ button.project-title:hover {
         color: var(--stamp-red);
     }
 }
+
+/* ---------- Demo mode ----------
+   A red ink stamp in the top bar (in place of the save status), so the
+   demo is never taken for the real game. */
+
+.save-status[data-state='demo'] {
+    --sheet: transparent;
+    padding: 1px 10px;
+    border: 2px solid var(--stamp-red);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--stamp-red);
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transform: rotate(-3deg);
+}

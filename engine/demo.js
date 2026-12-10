@@ -91,11 +91,27 @@ const PAST_PROJECTS = [
 ];
 
 /**
- * @param {{ now: Date, seed?: string, counts?: { todo?: number, completed?: number } }} options
- * @returns {{ tasks: import('./tasks.js').Task[], ledger: import('./tick.js').Ledger,
- *   projects: import('./projects.js').Project[], medals: import('./projects.js').Medal[] }}
+ * The campaign of the demo mode (demo-mode.js), started without the new game
+ * menu: a small map (quick to draw) and a few factions, with regiments on
+ * every front, so there are battles to show from the first day.
+ * @type {{ seed: string, setup: import('./setup.js').Setup }}
  */
-export function generateDemoData({ now, seed = 'demo', counts = {} }) {
+export const DEMO_CAMPAIGN = {
+    seed: 'warmind-demo',
+    setup: { size: 'small', factions: 4, points: 85, difficulty: 'easy', placement: 'frontline', player: 0 },
+};
+
+/**
+ * @param {{ now: Date, seed?: string, counts?: { todo?: number, completed?: number }, unsettledDays?: number,
+ *   overdue?: boolean }} options
+ *   `unsettledDays`: days ended and not settled yet, credited when the data is opened.
+ *   `overdue`: some open tasks overdue or due today and tomorrow (by default); without, they are
+ *   all due in two days or more, so the next days grant points (an overdue task loses the day).
+ * @returns {{ tasks: import('./tasks.js').Task[], ledger: import('./tick.js').Ledger,
+ *   projects: import('./projects.js').Project[], medals: import('./projects.js').Medal[],
+ *   ceasefires: import('./ceasefire.js').Ceasefire[] }}
+ */
+export function generateDemoData({ now, seed = 'demo', counts = {}, unsettledDays = 2, overdue = true }) {
     const rng = createRng(seed);
     const todoCount = counts.todo ?? 30;
     const completedCount = counts.completed ?? 150;
@@ -114,13 +130,19 @@ export function generateDemoData({ now, seed = 'demo', counts = {} }) {
         createTask({ title: title(), severity: rng.int(1, 5), recurring: false, ...fields }, { id: id(), now: createdAt });
 
     // Open tasks: a few overdue, some due today and tomorrow, most later on
-    const spread = [
-        [0.1, () => -rng.int(1, 4)],
-        [0.15, () => 0],
-        [0.15, () => 1],
-        [0.35, () => rng.int(2, 7)],
-        [0.25, () => rng.int(8, 60)],
-    ];
+    const spread = overdue
+        ? [
+              [0.1, () => -rng.int(1, 4)],
+              [0.15, () => 0],
+              [0.15, () => 1],
+              [0.35, () => rng.int(2, 7)],
+              [0.25, () => rng.int(8, 60)],
+          ]
+        : [
+              [0.4, () => rng.int(2, 5)],
+              [0.35, () => rng.int(6, 14)],
+              [0.25, () => rng.int(15, 60)],
+          ];
     const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59);
     let cumulative = 0;
     for (const [share, offset] of spread) {
@@ -187,6 +209,14 @@ export function generateDemoData({ now, seed = 'demo', counts = {} }) {
         };
     });
 
-    // Last settled three days ago, so opening the session credits two days
-    return { tasks, ledger: { balance: 85, settledThrough: shiftDay(today, -3) }, projects: [project], medals };
+    // Last settled before the unsettled days (by default three days ago, so
+    // opening the session credits two days). No ceasefire: the war is on, so units can move, attack and recruit
+    // (and one can still be declared)
+    return {
+        tasks,
+        ledger: { balance: 85, settledThrough: shiftDay(today, -1 - unsettledDays) },
+        projects: [project],
+        medals,
+        ceasefires: [],
+    };
 }
