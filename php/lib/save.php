@@ -15,8 +15,9 @@
  * The browser settles the days (points, enemy turns) with the game engine.
  * The server cannot replay the game, but it limits what a save may claim:
  * the last settled day never goes back nor past the player's today, the
- * points balance grows by at most MAX_POINTS_PER_DAY per newly settled day,
- * and tasks cannot be dated in the future.
+ * points balance grows by at most MAX_POINTS_PER_DAY per newly settled day
+ * (plus what each newly won medal's project pays), and tasks, projects and
+ * medals cannot be dated in the future.
  */
 
 declare(strict_types=1);
@@ -31,6 +32,35 @@ const SKEW_MS = 5 * 60 * 1000;
  * POINTS), with room to spare.
  */
 const MAX_POINTS_PER_DAY = 60;
+/** Points a completed project pays per severity point of its tasks (engine/config.js PROJECTS). */
+const PROJECT_POINTS_PER_SEVERITY = 5;
+
+/**
+ * Points the medals new in this save may bring: for each, what its project
+ * pays (PROJECT_POINTS_PER_SEVERITY × the severity of each of its tasks, as
+ * the save holds them), no more than the medal claims.
+ */
+function new_medal_points(stdClass $data, ?stdClass $stored): int
+{
+    $known = [];
+    foreach (is_array($stored->medals ?? null) ? $stored->medals : [] as $m) {
+        if ($m instanceof stdClass && is_string($m->id ?? null)) $known[$m->id] = true;
+    }
+    $severities = [];
+    foreach ($data->tasks as $task) {
+        if (!$task instanceof stdClass || !is_string($task->projectId ?? null)) continue;
+        $severity = is_int($task->severity ?? null) ? max(1, min(5, $task->severity)) : 1;
+        $severities[$task->projectId] = ($severities[$task->projectId] ?? 0) + $severity;
+    }
+    $points = 0;
+    foreach (is_array($data->medals ?? null) ? $data->medals : [] as $m) {
+        if (!$m instanceof stdClass || !is_string($m->id ?? null) || isset($known[$m->id]) || !is_string($m->projectId ?? null)) continue;
+        $known[$m->id] = true;
+        $claimed = is_int($m->points ?? null) ? max(0, $m->points) : 0;
+        $points += min($claimed, PROJECT_POINTS_PER_SEVERITY * ($severities[$m->projectId] ?? 0));
+    }
+    return $points;
+}
 
 /**
  * Check the shape of a saved game; returns an error message or null.
@@ -40,6 +70,9 @@ function validate_save(mixed $data): ?string
 {
     if (!$data instanceof stdClass) return 'The save must be an object.';
     if (!is_array($data->tasks ?? null)) return 'tasks must be a list.';
+    foreach (['projects', 'medals'] as $list) {
+        if (property_exists($data, $list) && !is_array($data->$list)) return "$list must be a list.";
+    }
     $ledger = $data->ledger ?? null;
     if (!$ledger instanceof stdClass || !is_int($ledger->balance ?? null) && !is_float($ledger->balance ?? null)) {
         return 'ledger.balance must be a number.';
@@ -94,6 +127,23 @@ function guard_save(stdClass $data, ?stdClass $stored, int $nowMs): stdClass
         if (isset($task->completedAt)) $task->completedAt = $notFuture($task->completedAt);
         return $task;
     }, $data->tasks);
+    // Projects cannot be dated in the future either (nor their medals)
+    if (is_array($data->projects ?? null)) {
+        $data->projects = array_map(function ($project) use ($notFuture) {
+            if (!$project instanceof stdClass) return $project;
+            $project = clone $project;
+            if (property_exists($project, 'createdAt')) $project->createdAt = $notFuture($project->createdAt);
+            if (isset($project->completedAt)) $project->completedAt = $notFuture($project->completedAt);
+            return $project;
+        }, $data->projects);
+    }
+    if (is_array($data->medals ?? null)) {
+        $today = player_today($data->timeZone ?? null, $nowMs);
+        $data->medals = array_values(array_filter(
+            $data->medals,
+            fn ($medal) => !$medal instanceof stdClass || !is_string($medal->awardedOn ?? null) || $medal->awardedOn <= $today,
+        ));
+    }
 
     // The last settled day: never back, never past today (the browser
     // settles up to yesterday; today allows for a clock running ahead)
@@ -104,9 +154,10 @@ function guard_save(stdClass $data, ?stdClass $stored, int $nowMs): stdClass
     if ($before !== null && ($claimed === null || $claimed < $before)) $claimed = $before;
 
     // Points: a new game starts from zero; afterwards they grow only with
-    // newly settled days (spending lowers them, any amount)
+    // newly settled days and newly completed projects (spending lowers them,
+    // any amount)
     $newDays = $before !== null && $claimed !== null ? max(0, days_between($before, $claimed)) : 0;
-    $max = $stored === null ? 0 : ($stored->ledger->balance ?? 0) + MAX_POINTS_PER_DAY * $newDays;
+    $max = $stored === null ? 0 : ($stored->ledger->balance ?? 0) + MAX_POINTS_PER_DAY * $newDays + new_medal_points($data, $stored);
 
     $data->ledger = (object) ['balance' => min($data->ledger->balance, $max), 'settledThrough' => $claimed];
     return $data;

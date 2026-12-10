@@ -3,12 +3,15 @@
  *
  * Produces a realistic, sizeable task list: open tasks spread from overdue
  * to months ahead, daily tasks in every streak state, and a long history of
- * completed tasks. Dates are relative to `now`; everything else depends
- * only on the seed, so the same seed gives the same data set.
+ * completed tasks, and a project under way (some of its tasks done). Dates
+ * are relative to `now`; everything else depends only on the seed, so the
+ * same seed gives the same data set.
  */
 
 import { createRng } from './rng.js';
 import { createTask, dayKey, shiftDay } from './tasks.js';
+import { createProject } from './projects.js';
+import { uniqueMedal } from './medals.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -55,8 +58,42 @@ const HABITS = [
 ];
 
 /**
+ * The project under way: its tasks, and how many days from today each is
+ * due, or was done (done: days ago; due is then in the past too).
+ */
+const PROJECT = {
+    title: 'Graduation thesis',
+    startedDaysAgo: 12,
+    tasks: [
+        { title: 'Pick the thesis subject', severity: 2, due: -8, done: 9 },
+        { title: 'Read the related papers', severity: 3, due: -2, done: 3 },
+        { title: 'Write the outline', severity: 3, due: 2 },
+        { title: 'Draft the introduction', severity: 4, due: 6 },
+        { title: 'Send the draft to the supervisor', severity: 5, due: 14 },
+    ],
+};
+
+/**
+ * Projects completed before: their medals, how many days ago each was won,
+ * and the tasks it took.
+ */
+const PAST_PROJECTS = [
+    { title: 'Move to the new flat', daysAgo: 4, tasks: ['Pack the books', 'Book the van', 'Cancel the internet', 'Clean the old flat'] },
+    { title: 'Networks exam', daysAgo: 11, tasks: ['Revise routing', 'Do the past papers', 'Sit the exam'] },
+    { title: 'Tax return', daysAgo: 19, tasks: ['Gather the payslips', 'Fill in the form', 'Send it'] },
+    { title: 'Compilers project', daysAgo: 27, tasks: ['Write the lexer', 'Write the parser', 'Generate the code', 'Hand it in'] },
+    { title: 'Spring cleaning', daysAgo: 38, tasks: ['Empty the cellar', 'Wash the windows'] },
+    { title: 'Bike repair', daysAgo: 52, tasks: ['Order the chain', 'Fit the chain', 'True the wheel'] },
+    { title: 'Internship applications', daysAgo: 67, tasks: ['Update the CV', 'Write the cover letter', 'Send five applications'] },
+    { title: 'History presentation', daysAgo: 81, tasks: ['Pick the subject', 'Make the slides', 'Rehearse', 'Present it'] },
+    { title: 'Learn to cook five dishes', daysAgo: 104, tasks: ['Risotto', 'Curry', 'Lasagne', 'Ramen', 'Tarte tatin'] },
+    { title: 'Half marathon', daysAgo: 133, tasks: ['Run 10 km', 'Run 15 km', 'Run the race'] },
+];
+
+/**
  * @param {{ now: Date, seed?: string, counts?: { todo?: number, completed?: number } }} options
- * @returns {{ tasks: import('./tasks.js').Task[], ledger: import('./tick.js').Ledger }}
+ * @returns {{ tasks: import('./tasks.js').Task[], ledger: import('./tick.js').Ledger,
+ *   projects: import('./projects.js').Project[], medals: import('./projects.js').Medal[] }}
  */
 export function generateDemoData({ now, seed = 'demo', counts = {} }) {
     const rng = createRng(seed);
@@ -122,6 +159,34 @@ export function generateDemoData({ now, seed = 'demo', counts = {} }) {
         tasks.push({ ...make({ dueAt: due.toISOString() }, created), completedAt: completedAt.toISOString() });
     }
 
+    // A project under way: two tasks done, three to go (the first one soon)
+    const started = new Date(now.getTime() - PROJECT.startedDaysAgo * DAY);
+    const project = createProject({ title: PROJECT.title }, { id: id(), now: started });
+    for (const t of PROJECT.tasks) {
+        const task = createTask(
+            { title: t.title, severity: t.severity, recurring: false, dueAt: at(now, t.due).toISOString(), projectId: project.id },
+            { id: id(), now: started },
+        );
+        const doneAt = t.done ? new Date(now.getTime() - t.done * DAY) : null;
+        tasks.push(doneAt ? { ...task, completedAt: doneAt.toISOString() } : task);
+    }
+
+    // The medals of the projects completed before (the projects themselves are gone from the lists)
+    const designs = [project.medal];
+    const medals = PAST_PROJECTS.map((past, i) => {
+        const design = uniqueMedal(`${seed}-medal-${i}`, designs);
+        designs.push(design);
+        return {
+            id: `medal-past-${i}`,
+            projectId: `past-${i}`,
+            title: past.title,
+            design,
+            tasks: past.tasks.length,
+            taskTitles: past.tasks,
+            awardedOn: shiftDay(today, -past.daysAgo),
+        };
+    });
+
     // Last settled three days ago, so opening the session credits two days
-    return { tasks, ledger: { balance: 85, settledThrough: shiftDay(today, -3) } };
+    return { tasks, ledger: { balance: 85, settledThrough: shiftDay(today, -3) }, projects: [project], medals };
 }

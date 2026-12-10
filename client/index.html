@@ -25,12 +25,22 @@
                     <small class="points-gain" data-points-gain></small>
                     <div class="points-popover" id="points-details" role="tooltip"></div>
                 </div>
+                <!-- The medals won with projects (projects.js): hovering one shows its card -->
+                <span class="topbar-divider medal-divider" aria-hidden="true"></span>
+                <div class="medal-case" data-medal-case hidden></div>
+                <!-- Phone only: folds the date and the radio away (topbar.js) -->
+                <button type="button" class="topbar-fold" data-topbar-fold aria-expanded="true">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10l4-4 4 4" /></svg>
+                </button>
                 <span class="topbar-divider push" aria-hidden="true"></span>
                 <!-- The radio (radio.js): it plays the music -->
                 <div class="radio-slot" id="radio"></div>
+                <!-- Today and the campaign turn: a set with the radio, its own lit screen -->
                 <div class="campaign-date" aria-live="polite">
-                    <small>Campaign turn <strong data-campaign-turn>1</strong></small>
-                    <time data-campaign-date></time>
+                    <div class="date-screen">
+                        <span class="date-turn">Campaign turn <strong data-campaign-turn>1</strong></span>
+                        <time data-campaign-date></time>
+                    </div>
                 </div>
                 <span class="topbar-divider" aria-hidden="true"></span>
                 <div class="user-menu">
@@ -43,103 +53,53 @@
 
             <div class="body">
                 <aside class="sidebar" id="sidebar" aria-label="Tasks">
-                    <section class="panel panel-todo">
+                    <!-- One folder, a tab per list (views.js): the list open fills it -->
+                    <section class="panel folder">
                         <header class="panel-head">
-                            <h2>Todo list <span class="count" data-count="todo">0</span></h2>
-                            <div class="panel-actions">
+                            <nav class="folder-tabs" role="tablist" aria-label="Task lists">
+                                <button type="button" role="tab" class="folder-tab" data-view="todo" aria-controls="page-todo">
+                                    Todo <span class="count" data-count="todo">0</span>
+                                </button>
+                                <button type="button" role="tab" class="folder-tab" data-view="projects" aria-controls="page-projects">
+                                    Projects <span class="count" data-count="projects">0</span>
+                                </button>
+                                <button type="button" role="tab" class="folder-tab" data-view="streaks" aria-controls="page-streaks">
+                                    Streaks <span class="count" data-count="streaks">0</span>
+                                </button>
+                                <button type="button" role="tab" class="folder-tab" data-view="completed" aria-controls="page-completed">
+                                    Done <span class="count" data-count="completed">0</span>
+                                </button>
+                            </nav>
+                        </header>
+                        <div class="folder-page" id="page-todo" data-page="todo" role="tabpanel" aria-label="Todo list">
+                            <div class="page-tools">
+                                <span class="page-hint">One-off tasks, soonest first</span>
                                 <button type="button" class="add" data-add="once" aria-label="Add a task">+ Task</button>
-                                <button
-                                    type="button"
-                                    class="icon-btn"
-                                    data-panel-maximize="todo"
-                                    aria-pressed="false"
-                                    aria-label="Maximize Todo list"
-                                    title="Maximize"
-                                >
-                                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                                        <path class="icon-max" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
-                                        <path class="icon-restore" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" />
-                                    </svg>
-                                </button>
-                                <button
-                                    type="button"
-                                    class="icon-btn panel-collapse"
-                                    data-panel-collapse="todo"
-                                    aria-controls="todo-list"
-                                    aria-expanded="true"
-                                    aria-label="Collapse Todo list"
-                                    title="Collapse"
-                                >
-                                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
-                                </button>
                             </div>
-                        </header>
-                        <ul class="task-list" id="todo-list"></ul>
-                    </section>
-                    <section class="panel panel-streaks">
-                        <header class="panel-head">
-                            <h2>Streaks <span class="count" data-count="streaks">0</span></h2>
-                            <div class="panel-actions">
+                            <ul class="task-list" id="todo-list"></ul>
+                        </div>
+                        <div class="folder-page" id="page-projects" data-page="projects" role="tabpanel" aria-label="Projects" hidden>
+                            <div class="page-tools">
+                                <span class="page-hint">Tasks grouped to win a medal</span>
+                                <button type="button" class="add" data-add-project aria-label="Add a project">+ Project</button>
+                            </div>
+                            <div class="task-list project-panel" id="project-list-wrap">
+                                <ul class="project-list" id="project-list"></ul>
+                            </div>
+                        </div>
+                        <div class="folder-page" id="page-streaks" data-page="streaks" role="tabpanel" aria-label="Streaks" hidden>
+                            <div class="page-tools">
+                                <span class="page-hint">Habits to keep every day</span>
                                 <button type="button" class="add" data-add="daily" aria-label="Add a daily task">+ Daily</button>
-                                <button
-                                    type="button"
-                                    class="icon-btn"
-                                    data-panel-maximize="streaks"
-                                    aria-pressed="false"
-                                    aria-label="Maximize Streaks"
-                                    title="Maximize"
-                                >
-                                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                                        <path class="icon-max" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
-                                        <path class="icon-restore" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" />
-                                    </svg>
-                                </button>
-                                <button
-                                    type="button"
-                                    class="icon-btn panel-collapse"
-                                    data-panel-collapse="streaks"
-                                    aria-controls="streak-list"
-                                    aria-expanded="true"
-                                    aria-label="Collapse Streaks"
-                                    title="Collapse"
-                                >
-                                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
-                                </button>
                             </div>
-                        </header>
-                        <ul class="task-list" id="streak-list"></ul>
-                    </section>
-                    <section class="panel panel-completed">
-                        <header class="panel-head">
-                            <h2>Completed <span class="count" data-count="completed">0</span></h2>
-                            <div class="panel-actions">
-                                <button
-                                    type="button"
-                                    class="icon-btn"
-                                    data-panel-maximize="completed"
-                                    aria-pressed="false"
-                                    aria-label="Maximize Completed"
-                                    title="Maximize"
-                                >
-                                    <svg viewBox="0 0 16 16" aria-hidden="true">
-                                        <path class="icon-max" d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" />
-                                        <path class="icon-restore" d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" />
-                                    </svg>
-                                </button>
-                                <button
-                                    type="button"
-                                    class="icon-btn panel-collapse"
-                                    data-panel-collapse="completed"
-                                    aria-controls="completed-list"
-                                    aria-expanded="true"
-                                    aria-label="Collapse Completed"
-                                    title="Collapse"
-                                >
-                                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
-                                </button>
+                            <ul class="task-list" id="streak-list"></ul>
+                        </div>
+                        <div class="folder-page" id="page-completed" data-page="completed" role="tabpanel" aria-label="Completed" hidden>
+                            <div class="page-tools">
+                                <span class="page-hint">Done, latest first</span>
                             </div>
-                        </header>
-                        <ul class="task-list" id="completed-list"></ul>
+                            <ul class="task-list" id="completed-list"></ul>
+                        </div>
                     </section>
                 </aside>
 
@@ -175,8 +135,14 @@
                 </div>
             </div>
 
-            <!-- Mobile only: switch between the map and the task panels -->
-            <button type="button" class="view-toggle" id="view-toggle" aria-controls="sidebar" aria-expanded="false">Tasks</button>
+            <!-- Mobile only: the map and each list, one screen at a time (views.js) -->
+            <nav class="mobile-tabs" aria-label="Views">
+                <button type="button" data-view="map">Map</button>
+                <button type="button" data-view="todo">Todo <span class="count" data-count="todo">0</span></button>
+                <button type="button" data-view="projects">Projects <span class="count" data-count="projects">0</span></button>
+                <button type="button" data-view="streaks">Streaks <span class="count" data-count="streaks">0</span></button>
+                <button type="button" data-view="completed">Done <span class="count" data-count="completed">0</span></button>
+            </nav>
         </div>
 
         <dialog class="modal" id="task-dialog" aria-labelledby="task-dialog-title">
@@ -206,12 +172,61 @@
                     <small class="error" data-error="dueAt"></small>
                 </div>
 
+                <label class="field" data-project-row>
+                    <span>Project</span>
+                    <select name="projectId"></select>
+                    <small class="hint" data-project-hint></small>
+                    <small class="error" data-error="projectId"></small>
+                </label>
+
                 <label class="field">
                     <span>Severity <output data-severity-value>3 / 5</output></span>
                     <input name="severity" type="range" min="1" max="5" step="1" />
                     <small class="hint">Higher severity costs more points while unfinished.</small>
                     <small class="error" data-error="severity"></small>
                 </label>
+
+                <div class="modal-actions">
+                    <button type="submit" value="cancel" formnovalidate class="secondary">Cancel</button>
+                    <button type="submit" value="save" class="primary">Save</button>
+                </div>
+            </form>
+        </dialog>
+
+        <dialog class="modal" id="project-dialog" aria-labelledby="project-dialog-title">
+            <form method="dialog" novalidate>
+                <h2 id="project-dialog-title" data-heading>New project</h2>
+
+                <label class="field">
+                    <span>Title</span>
+                    <input name="title" type="text" maxlength="80" autocomplete="off" placeholder="Write the thesis" />
+                    <small class="hint"
+                        >Group tasks with a due date. Once all are done, the project completes at the end of the day and wins its
+                        medal.</small
+                    >
+                    <small class="error" data-error="title"></small>
+                </label>
+
+                <div class="field medal-pick">
+                    <span>Medal</span>
+                    <div class="medal-pick-row">
+                        <div class="medal-pick-medal" data-medal-preview></div>
+                        <div class="medal-pick-text">
+                            <input
+                                name="medalName"
+                                type="text"
+                                maxlength="60"
+                                autocomplete="off"
+                                aria-label="Medal name"
+                                aria-describedby="medal-name-hint"
+                            />
+                            <small class="hint" id="medal-name-hint">Name it yourself, or leave it empty for the name shown.</small>
+                            <div class="shortcuts">
+                                <button type="button" data-medal-reroll>Another design</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
 
                 <div class="modal-actions">
                     <button type="submit" value="cancel" formnovalidate class="secondary">Cancel</button>

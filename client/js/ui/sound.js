@@ -260,7 +260,7 @@ export const playStamp = () => play('stamp', 0.55);
  * Paper buttons (a key: the menus, + Task, the due date's +1 day / week /
  * month…) and stamped ones (a stamp); others make no sound, or their own.
  */
-const KEYS = '.menu-btn:not(.danger), .add, .view-toggle, .session-skip, .modal-actions .secondary, .shortcuts button';
+const KEYS = '.menu-btn:not(.danger), .add, .folder-tab, .mobile-tabs button, .session-skip, .modal-actions .secondary, .shortcuts button';
 const STAMPS = '.modal-actions .primary, .menu-btn.danger';
 
 /**
@@ -322,6 +322,9 @@ export function playBattle(outcome) {
 
 /** News from the front (the report of the days away): a dispatch unfolded. */
 export const playDispatch = () => play('paper', 0.5);
+
+/** A project completed: a medal (a short bugle call). */
+export const playMedal = () => play('trumpet-short', 0.45);
 
 /** Closing the report: two typewriter keys (the sound of + Task, twice). */
 export function playReportClose() {

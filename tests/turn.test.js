@@ -11,7 +11,7 @@ const now = new Date(2026, 10, 15, 10, 0);
 describe('settleGame', () => {
     it('does nothing without a campaign', () => {
         const state = { tasks: [], ledger: { balance: 0, settledThrough: null }, campaign: null };
-        expect(settleGame(state, { now })).toEqual({ state, settlement: null });
+        expect(settleGame(state, { now })).toEqual({ state, settlement: null, medals: [] });
     });
 
     it('starts the count of a new game without back-pay', () => {

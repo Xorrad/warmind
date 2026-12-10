@@ -98,6 +98,18 @@ export const TASKS = {
 };
 
 /**
+ * Projects: groups of one-off tasks. A project completes at the end of the
+ * day its last task is done, and awards its medal (see medals.js) and
+ * pointsPerSeverity × the severity of each of its tasks, the next day. Its
+ * tasks count for nothing in the daily points (see points.js).
+ */
+export const PROJECTS = {
+    titleMaxLength: 80,
+    medalNameMaxLength: 60,
+    pointsPerSeverity: 5,
+};
+
+/**
  * Units. size counts battalions; strength is the state of their equipment
  * (0 to 100); motivation goes from 0 to 1. Each faction starts with one unit
  * on its capital plus one per provincesPerUnit provinces, placed on its
