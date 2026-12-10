@@ -11,8 +11,8 @@
  * track in its media controls (and the system's), whose play, pause,
  * previous and next keys work the player.
  *
- * Browsers only allow sound after a user gesture: the music starts with
- * the first click or key. It pauses while the page is hidden (another
+ * The music is paused by default: it starts when the listener presses play
+ * (on the radio, or a media key), never by itself. It pauses while the page is hidden (another
  * tab, the window minimised) unless the settings keep it playing in the
  * background, and fades in and out rather than cutting in.
  */
@@ -78,9 +78,8 @@ export function mediaInfo(track) {
 }
 
 /**
- * Start the music player (once per page). It plays by itself from the
- * first click or key, except a click on its own controls (elements with
- * `data-music-control`), which say themselves what to do.
+ * Start the music player (once per page). It waits, paused, until it is
+ * told to play (toggle(), next(), previous()).
  */
 export function createMusicPlayer() {
     /** @type {Track[]} */
@@ -186,14 +185,8 @@ export function createMusicPlayer() {
     const begin = () => {
         if (started) return false;
         started = true;
-        removeEventListener('pointerdown', onGesture, true);
-        removeEventListener('keydown', onGesture, true);
         return true;
     };
-    function onGesture(e) {
-        if (e.target?.closest?.('[data-music-control]')) return;
-        if (begin()) next();
-    }
 
     fetch(`${FOLDER}playlist.json`)
         .then((res) => (res.ok ? res.json() : []))
@@ -201,9 +194,6 @@ export function createMusicPlayer() {
         .then((data) => {
             tracks = readPlaylist(data);
             changed();
-            if (!tracks.length) return;
-            addEventListener('pointerdown', onGesture, true);
-            addEventListener('keydown', onGesture, true);
         });
 
     const player = {
@@ -212,7 +202,7 @@ export function createMusicPlayer() {
         tracks: () => tracks,
         /** Paused by the listener. */
         paused: () => paused,
-        /** The music has started (by a click, or play()). */
+        /** The music has started (the listener pressed play once). */
         started: () => started,
         /** Seconds into the current track, and its length (0 if unknown). */
         time: () => ({ at: playing ? audio.currentTime : 0, of: playing && Number.isFinite(audio.duration) ? audio.duration : 0 }),

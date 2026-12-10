@@ -67,11 +67,7 @@ export function createRadio(slot, music) {
     const screen = h('div', { class: 'radio-screen', role: 'status', 'aria-live': 'off' }, line1, line2);
 
     const key = (name, label) =>
-        h(
-            'button',
-            { type: 'button', class: `radio-key radio-${name}`, title: label, 'aria-label': label, 'data-music-control': '' },
-            icon(ICONS[name]),
-        );
+        h('button', { type: 'button', class: `radio-key radio-${name}`, title: label, 'aria-label': label }, icon(ICONS[name]));
     const previous = key('previous', t('Previous track'));
     const playPause = key('play', t('Play music'));
     const next = key('next', t('Next track'));
@@ -89,7 +85,6 @@ export function createRadio(slot, music) {
             'aria-label': t('Music volume'),
             'aria-valuemin': '0',
             'aria-valuemax': '100',
-            'data-music-control': '',
         },
         h('span', { class: 'radio-knob-cap' }),
     );

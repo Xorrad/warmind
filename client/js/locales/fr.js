@@ -299,8 +299,8 @@ export default {
     Music: 'Musique',
     'No music yet.': 'Pas encore de musique.',
     'Now playing: {track}.': 'En cours : {track}.',
-    'Music plays after your first click, with a pause between tracks.':
-        'La musique démarre après votre premier clic, avec une pause entre les morceaux.',
+    'Music is paused: press play on the radio to start it, with a pause between tracks.':
+        'La musique est en pause : appuyez sur lecture sur la radio pour la lancer, avec une pause entre les morceaux.',
     Normal: 'Normale',
     'The usual colours.': 'Les couleurs habituelles.',
     'Red-green': 'Rouge-vert',

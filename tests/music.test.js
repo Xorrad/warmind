@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs';
 import { readPlaylist, shuffled, mediaInfo } from '../client/js/ui/music.js';
 import { createRng } from '../engine/rng.js';
@@ -69,5 +69,56 @@ describe('mediaInfo', () => {
         });
         expect(mediaInfo({ title: 'Nocturne in E-flat major, Op. 9 No. 2 (Chopin)' }).title).toBe('Nocturne in E-flat major, Op. 9 No. 2');
         expect(mediaInfo({ title: 'A march' })).toEqual({ title: 'A march', artist: '', album: 'WarMind radio' });
+    });
+});
+
+describe('createMusicPlayer', () => {
+    /** A page with a playlist of one track, and an Audio that records play(). */
+    async function setup() {
+        const played = [];
+        const listeners = [];
+        vi.stubGlobal(
+            'Audio',
+            class {
+                constructor() {
+                    this.paused = true;
+                }
+                addEventListener() {}
+                play() {
+                    played.push(this.src);
+                    this.paused = false;
+                    return Promise.resolve();
+                }
+                pause() {
+                    this.paused = true;
+                }
+            },
+        );
+        vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
+        vi.stubGlobal('addEventListener', (type) => listeners.push(type));
+        vi.stubGlobal('fetch', async () => ({ ok: true, json: async () => [{ file: 'march.ogg', title: 'The march' }] }));
+        const { createMusicPlayer } = await import('../client/js/ui/music.js');
+        const music = createMusicPlayer();
+        await vi.waitFor(() => expect(music.tracks()).toHaveLength(1));
+        return { music, played, listeners };
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('is paused by default: no click or key starts it', async () => {
+        const { music, played, listeners } = await setup();
+        expect(music.started()).toBe(false);
+        expect(music.current()).toBeNull();
+        expect(listeners).not.toContain('pointerdown');
+        expect(listeners).not.toContain('keydown');
+        expect(played).toEqual([]);
+    });
+
+    it('starts when the listener presses play', async () => {
+        const { music, played } = await setup();
+        music.toggle();
+        expect(music.started()).toBe(true);
+        expect(music.paused()).toBe(false);
+        expect(played).toEqual(['/assets/music/march.ogg']);
     });
 });
