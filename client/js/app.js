@@ -11,6 +11,9 @@
 
 import { generateMap } from '/engine/mapgen.js';
 import { ownedMap } from '/engine/units.js';
+import { replaySteps } from '/engine/replay.js';
+import { encircledUnits } from '/engine/encirclement.js';
+import { ENCIRCLEMENT } from '/engine/config.js';
 import { newMapOptions, mapOptionsOf, newCampaign } from '/engine/setup.js';
 import { settleGame } from '/engine/turn.js';
 import { createMapView } from './ui/map.js';
@@ -38,6 +41,7 @@ import { applyVision } from './colors.js';
 import { prefs } from './prefs.js';
 import { createNewGameDialog, randomSeed } from './ui/new-game.js';
 import { store, session, saveStatus, stopSaving } from './store.js';
+import { prefix } from './session.js';
 import { now as clockNow, canSkip, skipDays, skippedDays } from './clock.js';
 import { createTask, updateTask, toggleDone, isDoneToday, dayKey } from '/engine/tasks.js';
 import { estimateToday, completionGains } from '/engine/tick.js';
@@ -358,11 +362,54 @@ function settle() {
     }
 }
 
-/** The "While you were away" report, then the replay of the attacks on the map. */
-function showNews(items) {
+/**
+ * The last report shown, kept (in this browser) to open it again: with the
+ * campaign it is about (a new campaign has other provinces).
+ */
+const RECAP_KEY = `${prefix}last-recap.v1`;
+const savedRecap = () => {
+    try {
+        const saved = JSON.parse(localStorage.getItem(RECAP_KEY) ?? 'null');
+        return saved && saved.campaign === store.get().campaign?.seed && Array.isArray(saved.items) ? saved.items : null;
+    } catch {
+        return null;
+    }
+};
+
+// The button that opens it again, with the map's view buttons
+const recapButton = document.createElement('button');
+recapButton.type = 'button';
+recapButton.className = 'map-terrain-toggle map-recap';
+recapButton.title = t('Open the last daily report again');
+recapButton.setAttribute('aria-label', t('Open the last daily report again'));
+recapButton.innerHTML =
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 2.5h8.5v11H4.5a1.5 1.5 0 0 1-1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M11.5 5.5H14V12a1.5 1.5 0 0 1-2.5 1.1M5.2 5.5h4.2M5.2 8h4.2M5.2 10.5h2.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg>';
+recapButton.addEventListener('click', () => {
+    const items = savedRecap();
+    if (items && !document.getElementById('dispatch-dialog').open) showNews(items, { again: true });
+});
+document.querySelector('#map .map-zoom')?.prepend(recapButton);
+/** Whether there is a report to open again. */
+const renderRecapButton = () => (recapButton.disabled = !savedRecap());
+
+/**
+ * The "While you were away" report, then the replay of the attacks on the
+ * map. Kept to open it again (`again`: it is being opened again).
+ */
+function showNews(items, { again = false } = {}) {
+    if (!again) {
+        try {
+            localStorage.setItem(RECAP_KEY, JSON.stringify({ campaign: store.get().campaign?.seed, items }));
+        } catch {
+            // (full storage: it just cannot be opened again)
+        }
+        renderRecapButton();
+    }
     const granted = items.flatMap((n) => n.granted);
     const reports = items.flatMap((n) => n.reports);
     const medals = items.flatMap((n) => n.medals ?? []);
+    const recruits = items.flatMap((n) => n.recruits ?? []);
+    const starved = items.flatMap((n) => n.starved ?? []);
     const events = reports.map((r) => ({
         province: r.province,
         from: [...new Set(r.attackers.map((o) => o.before.province))],
@@ -370,20 +417,146 @@ function showNews(items) {
         color: map.factions[r.attackerFaction].color,
     }));
     playDispatch();
-    if (medals.length) setTimeout(playMedal, 600);
-    dispatch.show(granted, reports, map, medals, (focusId) => {
-        view.highlight(events);
-        if (focusId !== null) view.focus(focusId);
-        // The replay stays until the next click (anywhere) or Escape
-        const stop = (e) => {
-            if (e.type === 'keydown' && e.key !== 'Escape') return;
-            view.clearHighlight();
-            document.removeEventListener('pointerdown', stop, true);
-            document.removeEventListener('keydown', stop, true);
-        };
-        document.addEventListener('pointerdown', stop, true);
-        document.addEventListener('keydown', stop, true);
-    });
+    if (medals.length && !again) setTimeout(playMedal, 600);
+    dispatch.show(
+        granted,
+        reports,
+        map,
+        medals,
+        async (focusId) => {
+            await replay(items.map((n) => n.replay).filter(Boolean));
+            view.highlight(events);
+            if (focusId !== null) view.focus(focusId);
+            // The summary stays until the next click (anywhere) or Escape
+            const stop = (e) => {
+                if (e.type === 'keydown' && e.key !== 'Escape') return;
+                view.clearHighlight();
+                document.removeEventListener('pointerdown', stop, true);
+                document.removeEventListener('keydown', stop, true);
+            };
+            document.addEventListener('pointerdown', stop, true);
+            document.addEventListener('keydown', stop, true);
+        },
+        recruits,
+        starved,
+    );
+}
+
+/**
+ * Replay the settled days on the map from the state they started in, one
+ * step after the other (replay.js): the orders of each enemy faction (its
+ * units slide to where they went), each battle on its own (the map brings
+ * it into view; the province takes its new colour), each day's end (the
+ * player's new battalions announced). A click fast-forwards the current
+ * step and goes on; Escape skips the rest. Clicks meanwhile only do that
+ * (the map is not clicked through). The map is held meanwhile: the game's
+ * own redraws wait, then the map shows the present again.
+ * @param {import('/engine/replay.js').Replay[]} replays
+ */
+async function replay(replays) {
+    const mapEl = document.getElementById('map');
+    const player = map.factions.find((f) => f.isPlayer)?.id;
+    const steps = replays.flatMap((r) => replaySteps(baseMap, r));
+    const battles = steps.filter((s) => s.kind === 'battle').length;
+    if (!steps.length) return;
+    let current = null;
+    let skipAll = false;
+    const hint = document.createElement('p');
+    hint.className = 'replay-hint';
+    mapEl.append(hint);
+    const onPointer = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        current?.finish();
+    };
+    const swallow = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+    };
+    const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        skipAll = true;
+        current?.finish();
+    };
+    /** Animations as a step: over when they all are (or after `longest` ms at the latest). */
+    const playing = (anims, longest) => {
+        let timer;
+        const finished = Promise.race([
+            Promise.all(anims.map((a) => a.finished.catch(() => {}))),
+            new Promise((resolve) => (timer = setTimeout(resolve, longest))),
+        ]).then(() => clearTimeout(timer));
+        return { finished, finish: () => anims.forEach((a) => a.finish()) };
+    };
+    // The map as it was
+    const first = replays[0].start;
+    let owners = first.owners;
+    view.hold(true);
+    view.clearHighlight();
+    view.recolor(ownedMap(baseMap, first), { replay: true });
+    view.renderUnits(first.units, { training: first.training ?? [], encircled: encircledUnits(first, baseMap), replay: true });
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('click', swallow, true);
+    document.addEventListener('keydown', onKey, true);
+    let fought = 0;
+    try {
+        for (const step of steps) {
+            if (skipAll) break;
+            const c = step.campaign;
+            if (step.kind === 'battle') fought++;
+            const skip = t('Click to skip, Escape to skip all');
+            hint.textContent = battles ? `${t('Battle {n} of {total}', { n: Math.max(1, fought), total: battles })} · ${skip}` : skip;
+            if (c.owners !== owners) {
+                owners = c.owners;
+                view.recolor(ownedMap(baseMap, c), { replay: true });
+            }
+            // Moves slide; a battle's units are placed, then it plays
+            const motion = new Map(
+                (step.kind === 'orders' ? step.actions : [])
+                    .filter((a) => a.type === 'move' || a.type === 'relocate')
+                    .map((a) => [a.unitId, [a.to]]),
+            );
+            const slides = view.renderUnits(c.units, {
+                training: c.training ?? [],
+                motion,
+                encircled: encircledUnits(c, baseMap),
+                replay: true,
+            });
+            if (step.kind === 'battle') {
+                view.reveal(step.report.province);
+                current = view.playBattle(step.report);
+            } else if (step.kind === 'day-end') {
+                const byProvince = new Map();
+                for (const u of step.arrived.filter((x) => x.faction === player))
+                    byProvince.set(u.province, (byProvince.get(u.province) ?? 0) + 1);
+                const anims = [...byProvince].map(([id, n]) => view.announce(id, tn(n, '+{n} battalion', '+{n} battalions')));
+                // Encircled units' losses (shown on the state before the day ended: those lost too)
+                for (const s of step.starved)
+                    anims.push(
+                        view.announce(
+                            s.province,
+                            s.destroyed ? t('{unit} starved', { unit: localName(s.name) }) : `−${ENCIRCLEMENT.strengthLoss}%`,
+                            'loss',
+                        ),
+                    );
+                current = playing(anims, anims.length ? 1700 : 0);
+            } else current = playing(slides, slides.length ? 900 : 0);
+            await current.finished;
+            // (a short pause after a battle, to tell them apart)
+            if (!skipAll && step.kind === 'battle') await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+    } finally {
+        current = null;
+        hint.remove();
+        document.removeEventListener('pointerdown', onPointer, true);
+        // (the click that follows the last pointerdown)
+        setTimeout(() => document.removeEventListener('click', swallow, true), 0);
+        document.removeEventListener('keydown', onKey, true);
+        // The present again
+        view.hold(false);
+        view.recolor(map);
+        game.refresh();
+    }
 }
 
 const turnEl = document.querySelector('[data-campaign-turn]');
@@ -398,6 +571,7 @@ function renderDate(now) {
 }
 
 function renderAll() {
+    renderRecapButton();
     const now = clockNow();
     renderDate(now);
     const { tasks, ledger, projects, medals, ceasefires } = store.get();

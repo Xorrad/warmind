@@ -71,11 +71,6 @@
     filter: brightness(1.08);
 }
 
-.province.selected {
-    stroke: var(--paper-light);
-    stroke-width: 4;
-}
-
 /* Capital names: plain black ink, no halo */
 .province-label {
     font-size: 15px;
@@ -961,6 +956,55 @@
     stroke-width: 3.5;
 }
 
+/* Battalions in training (map.js trainingCounter): faded, dashed, "+1";
+   hovered or clicked, it stands for its town */
+.unit-training .unit-box {
+    fill-opacity: 0.6;
+    stroke-dasharray: 3 2;
+}
+
+.unit-training-count {
+    font-family: var(--font-display);
+    font-size: 9px;
+    font-weight: 800;
+    text-anchor: middle;
+    fill: var(--ink);
+}
+
+/* (in the province popup) */
+/* Encircled units (encirclement.js): a red ring closing round the counter,
+   pulsing slowly, and the word in red in the tooltip and the details */
+.unit-pocket {
+    fill: none;
+    stroke: var(--stamp-red);
+    stroke-width: 2;
+    stroke-dasharray: 5 3;
+    animation: pocket-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pocket-pulse {
+    50% {
+        stroke-opacity: 0.35;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .unit-pocket {
+        animation: none;
+    }
+}
+
+.tip-encircled,
+.unit-details .encircled {
+    color: var(--stamp-red);
+    font-weight: 600;
+}
+
+.tip-training .tip-unit-name {
+    font-style: italic;
+    opacity: 0.8;
+}
+
 /* Merge candidates pulse until one is picked */
 .unit.candidate .unit-box {
     stroke: var(--stamp-red);
@@ -980,28 +1024,131 @@
     }
 }
 
-/* Provinces the selected unit can move to */
-.province.move-target {
+/* ---------- Animations on the map (map.js): battles, losses, gains ---------- */
+
+/* The daily recap replaying on the map (app.js replay) */
+.replay-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 14px;
+    z-index: 5;
+    margin: 0;
+    padding: 4px 12px;
+    transform: translateX(-50%);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--paper-light);
+    box-shadow: 0 2px 6px rgba(var(--shadow), 0.3);
+    font-family: var(--font-display);
+    font-size: 0.78rem;
+    letter-spacing: 0.05em;
+    color: var(--ink);
+    pointer-events: none;
+}
+
+.fx {
+    pointer-events: none;
+}
+
+/* Rising labels: losses in red, gains in green, over a pale outline */
+.fx-text {
+    font-family: var(--font-display);
+    font-size: 13px;
+    font-weight: 800;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke: var(--paper-light);
+    stroke-width: 3.5px;
+    stroke-linejoin: round;
+}
+
+.fx-text.loss {
+    fill: var(--stamp-red);
+}
+
+.fx-text.gain {
+    fill: #2f6b2a;
+}
+
+/* The clash: a red burst with crossed swords */
+.fx-clash path {
+    fill: var(--stamp-red);
+    stroke: var(--paper-light);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+}
+
+.fx-swords {
+    font-size: 14px;
+    text-anchor: middle;
+    fill: var(--paper-light);
+}
+
+/* The result, stamped on the province */
+.fx-stamp {
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-anchor: middle;
+    paint-order: stroke;
+    stroke-width: 4px;
+    stroke-linejoin: round;
+    fill: var(--paper-light);
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+.fx-stamp.captured {
+    stroke: var(--arrow-color);
+}
+
+.fx-stamp.held {
     stroke: var(--ink);
-    stroke-width: 3;
-    stroke-dasharray: 6 4;
-    filter: brightness(1.15);
 }
 
-.province.move-target.unaffordable {
-    stroke: #9a8b72;
-    filter: saturate(0.6);
-}
-
-/* Enemy provinces the selected unit can attack */
+/* Provinces the selected unit can move to, relocate to or attack: a veil
+   in the order's colour (map.js showTargets), a solid outline round it. The
+   provinces themselves keep their outline off. */
+.province.move-target,
+.province.relocate-target,
 .province.attack-target {
-    stroke: var(--stamp-red);
-    stroke-width: 3;
-    stroke-dasharray: 6 4;
+    stroke: none;
 }
 
-.province.attack-target.unaffordable {
-    stroke: #9a8b72;
+/* (outlines faint, the veil's fill shows the target) */
+.target-veil {
+    pointer-events: none;
+    stroke-width: 1.8;
+    stroke-opacity: 0.55;
+    stroke-linejoin: round;
+}
+
+.target-veil.move {
+    fill: rgba(255, 249, 228, 0.38);
+    stroke: var(--ink);
+}
+
+/* (by road: the brown of the roads) */
+.target-veil.relocate {
+    fill: rgba(255, 249, 228, 0.3);
+    stroke: #7a5230;
+}
+
+.target-veil.attack {
+    fill: rgba(176, 32, 24, 0.26);
+    stroke: var(--stamp-red);
+    stroke-width: 2;
+}
+
+.target-veil.unaffordable {
+    fill: rgba(120, 110, 95, 0.22);
+    stroke: #8f8068;
+}
+
+.probe {
+    pointer-events: none;
 }
 
 .target-label {
@@ -1061,6 +1208,41 @@
 .unit-stats {
     color: var(--text-muted);
     font-size: 0.85rem;
+}
+
+/* Battalions in training: listed, not selectable yet */
+.unit-row-training {
+    cursor: default;
+}
+
+.unit-row-training .unit-name {
+    font-weight: 400;
+    font-style: italic;
+    color: var(--text-muted);
+}
+
+.unit-row-training:hover {
+    border-color: transparent;
+    background: none;
+}
+
+/* Raising a battalion, in the player's capital and towns (game.js): under
+   the separator, the units below it */
+.recruiting {
+    margin: 10px 0 0;
+    padding: 8px 0 0;
+    border-top: 1px solid var(--rule-soft);
+}
+
+.recruiting .recruit-btn {
+    width: 100%;
+    padding: 6px 12px 5px;
+}
+
+.recruiting + .unit-list {
+    margin-top: 6px;
+    padding-top: 0;
+    border-top: 0;
 }
 
 .unit-details {
@@ -1463,25 +1645,44 @@
 
 /* ---------- Day replay (after the dispatch) ---------- */
 
+/* Attack arrows (map.js woodArrow): painted wooden pieces, the attacker's
+   colour under the grain and a bevel, dark-edged, casting a shadow */
 .attack-arrow {
-    color: var(--arrow-color);
     pointer-events: none;
     animation: arrow-in 0.4s ease-out;
+    filter: drop-shadow(0 0 1px rgba(30, 18, 8, 0.6)) drop-shadow(1.5px 2.5px 2px rgba(30, 18, 8, 0.6));
 }
 
-/* Attacker's colour with a dark outline, readable over any territory */
-.attack-arrow {
-    filter: drop-shadow(0 0 1px var(--ink)) drop-shadow(0 0 1px var(--ink)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5));
+/* (no outline: a shadow sets the piece off the map) */
+.arrow-paint {
+    stroke: none;
 }
 
-.attack-arrow line {
-    stroke: currentColor;
-    stroke-width: 4;
-    stroke-linecap: round;
+.grain-line {
+    fill: none;
+    stroke: rgba(55, 30, 10, 0.5);
+    stroke-width: 0.8;
 }
 
-.attack-arrow polygon {
-    fill: currentColor;
+.grain-line.faint {
+    stroke: rgba(55, 30, 10, 0.3);
+}
+
+/* The arrow of an attack being considered (hovering a red province) */
+/* (a pale edge: a plan, not a fight yet; it breathes) */
+.attack-arrow.preview {
+    animation: arrow-probe 0.9s ease-in-out infinite alternate;
+}
+
+.attack-arrow.preview .arrow-paint {
+    stroke: var(--paper-light);
+    stroke-width: 1.8;
+}
+
+@keyframes arrow-probe {
+    to {
+        opacity: 0.72;
+    }
 }
 
 @keyframes arrow-in {
@@ -2084,9 +2285,28 @@ input[type='radio'] {
     stroke-width: 1.2;
 }
 
+/* The selected province: a light ink outline, its colour blinking (lighter,
+   then back), so it shows whatever its owner */
 .province.selected {
-    stroke: var(--stamp-red);
-    stroke-width: 3.5;
+    /* (over the dotted borders inside a faction, but faint: the blink shows it) */
+    stroke: var(--ink);
+    stroke-opacity: 0.45;
+    stroke-width: 1.6;
+    stroke-linejoin: round;
+    animation: selected-blink 1.1s ease-in-out infinite;
+}
+
+@keyframes selected-blink {
+    50% {
+        filter: brightness(1.35) saturate(1.25);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .province.selected {
+        animation: none;
+        filter: brightness(1.35);
+    }
 }
 
 /* A faction's capital: a hollow black star */
@@ -2859,7 +3079,9 @@ button.date-screen:focus-visible {
 
 /* Provinces have no outline of their own: borders are drawn once each
    (map.js drawBorders). Highlights still outline them. */
-.province:not(.selected):not(.move-target):not(.attack-target):not(.flash-captured):not(.flash-held):not(.focus-pulse) {
+.province:not(.selected):not(.move-target):not(.attack-target):not(.relocate-target):not(.flash-captured):not(.flash-held):not(
+        .focus-pulse
+    ) {
     stroke: none;
 }
 

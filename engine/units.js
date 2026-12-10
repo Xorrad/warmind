@@ -32,6 +32,8 @@ import { createRng } from './rng.js';
  * @property {number} motivation 0 to 1 (a group's: its battalions' average).
  * @property {Unit[]} [members] A group's members, as they were stacked.
  * @property {number} [movesUsed] Moves and attacks made today (missing = 0).
+ * @property {boolean} [recruit] A battalion raised by recruitment (recruit.js), drilling
+ *   until full strength.
  *
  * @typedef {object} Campaign
  * @property {string} seed Map seed the units belong to.
@@ -42,6 +44,7 @@ import { createRng } from './rng.js';
  *   impassable ones); missing in campaigns saved before combat existed.
  * @property {number} [battles] Battles fought, seeds the next battle's rolls.
  * @property {object[]} [log] Latest events (battle reports), oldest first.
+ * @property {import('./recruit.js').Training[]} [training] Battalions being trained.
  */
 
 /**
@@ -266,7 +269,13 @@ export function splitUnit(campaign, unitId) {
  * @returns {Unit}
  */
 export function strengthenUnit(unit) {
-    return eachBattalion(unit, (b) => ({ ...b, strength: Math.min(UNITS.maxStrength, b.strength + UNITS.strengthenAmount) }));
+    return eachBattalion(unit, (b) => {
+        const strength = Math.min(UNITS.maxStrength, b.strength + UNITS.strengthenAmount);
+        // (a recruit brought to full strength has nothing left to drill for)
+        if (strength < UNITS.maxStrength || !b.recruit) return { ...b, strength };
+        const { recruit: _done, ...rest } = b;
+        return { ...rest, strength };
+    });
 }
 
 /**
