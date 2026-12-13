@@ -127,11 +127,35 @@ describe('what a save may claim', () => {
     });
     afterEach(() => srv.close());
 
-    it('starts a new game from zero points', async () => {
+    it('starts a new game without starting points from zero points', async () => {
         expect((await save(game({ ledger: { balance: 500, settledThrough: '2026-11-14' } }))).ledger).toEqual({
             balance: 0,
             settledThrough: '2026-11-14',
         });
+    });
+
+    const withSetup = (points, balance) =>
+        game({
+            ledger: { balance, settledThrough: '2026-11-14' },
+            campaign: { seed: 'abc123', units: [], nextId: 1, numbers: {}, setup: { size: 'small', factions: 4, points } },
+        });
+
+    it("starts a new campaign with its setup's starting points, no more", async () => {
+        expect((await save(withSetup(20, 20))).ledger.balance).toBe(20);
+        await c.post('/api/save/reset', {});
+        expect((await save(withSetup(20, 500))).ledger.balance).toBe(20);
+        await c.post('/api/save/reset', {});
+        // Never more than the starting points slider allows (engine/config.js SETUP)
+        expect((await save(withSetup(500, 500))).ledger.balance).toBe(100);
+    });
+
+    it('gives the starting points once, when the campaign starts', async () => {
+        // A save without a campaign yet, then the campaign starts
+        await save(game({ campaign: null }));
+        expect((await save(withSetup(30, 30))).ledger.balance).toBe(30);
+        // Spent: the campaign's setup does not give them back
+        expect((await save(withSetup(30, 0))).ledger.balance).toBe(0);
+        expect((await save(withSetup(30, 30))).ledger.balance).toBe(0);
     });
 
     it('adds points only with newly settled days, up to 60 a day', async () => {
@@ -268,5 +292,10 @@ describe('what a save may claim', () => {
         const fresh = await c.post('/api/save', { data: game({ ledger: { balance: 50, settledThrough: null } }), version: 0 });
         expect(fresh.body.version).toBe(1);
         expect((await c.get('/api/save')).body.data.ledger.balance).toBe(0);
+        // A new campaign after a reset starts with its starting points
+        await c.post('/api/save/reset', {});
+        const data = game({ campaign: { seed: 's', units: [], nextId: 1, numbers: {}, setup: { points: 20 } } });
+        await c.post('/api/save', { data: { ...data, ledger: { balance: 20, settledThrough: null } }, version: 0 });
+        expect((await c.get('/api/save')).body.data.ledger.balance).toBe(20);
     });
 });
