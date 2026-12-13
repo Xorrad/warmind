@@ -16,7 +16,8 @@
  * The server cannot replay the game, but it limits what a save may claim:
  * the last settled day never goes back nor past the player's today, the
  * points balance grows by at most MAX_POINTS_PER_DAY per newly settled day
- * (plus what each newly won medal's project pays), tasks, projects and
+ * (plus what each newly won medal's project pays; a new campaign may start
+ * with its setup's points, up to MAX_STARTING_POINTS), tasks, projects and
  * medals cannot be dated in the future, and the ceasefires of days already
  * settled cannot be added nor moved (only ended early).
  */
@@ -35,6 +36,8 @@ const SKEW_MS = 5 * 60 * 1000;
 const MAX_POINTS_PER_DAY = 60;
 /** Longest ceasefire, in days (engine/config.js CEASEFIRE). */
 const CEASEFIRE_MAX_DAYS = 21;
+/** Most action points a new campaign may start with (engine/config.js SETUP.points.max). */
+const MAX_STARTING_POINTS = 100;
 /** Points a completed project pays per severity point of its tasks (engine/config.js PROJECTS). */
 const PROJECT_POINTS_PER_SEVERITY = 5;
 
@@ -66,6 +69,19 @@ function new_medal_points(stdClass $data, ?stdClass $stored): int
 }
 
 /**
+ * The points a save may start a campaign with: when it brings a campaign the
+ * stored save does not have (a new game), the starting points chosen in its
+ * setup (`campaign.setup.points`), at most MAX_STARTING_POINTS; else 0.
+ */
+function starting_points(stdClass $data, ?stdClass $stored): int
+{
+    if (($stored->campaign ?? null) instanceof stdClass) return 0;
+    $points = $data->campaign->setup->points ?? null;
+    if (!is_int($points) && !is_float($points)) return 0;
+    return (int) max(0, min(MAX_STARTING_POINTS, $points));
+}
+
+/**
  * Check the shape of a saved game; returns an error message or null.
  * Saves are decoded as objects (stdClass), so that {} stays {} when saved.
  */
@@ -89,6 +105,8 @@ function validate_save(mixed $data): ?string
         return 'campaign must be null or have a seed and units.';
     }
     if (isset($data->timeZone) && !is_string($data->timeZone)) return 'timeZone must be a string.';
+    // The onboarding tour's progress (engine/tutorial.js)
+    if (isset($data->tutorial) && !$data->tutorial instanceof stdClass) return 'tutorial must be an object.';
     return null;
 }
 
@@ -156,11 +174,12 @@ function guard_save(stdClass $data, ?stdClass $stored, int $nowMs): stdClass
     if ($claimed !== null && $claimed > $today) $claimed = $today;
     if ($before !== null && ($claimed === null || $claimed < $before)) $claimed = $before;
 
-    // Points: a new game starts from zero; afterwards they grow only with
-    // newly settled days and newly completed projects (spending lowers them,
-    // any amount)
+    // Points: a new game starts from zero, or from its campaign's starting
+    // points; afterwards they grow only with newly settled days and newly
+    // completed projects (spending lowers them, any amount)
     $newDays = $before !== null && $claimed !== null ? max(0, days_between($before, $claimed)) : 0;
     $max = $stored === null ? 0 : ($stored->ledger->balance ?? 0) + MAX_POINTS_PER_DAY * $newDays + new_medal_points($data, $stored);
+    $max = max($max, starting_points($data, $stored));
 
     $data->ledger = (object) ['balance' => min($data->ledger->balance, $max), 'settledThrough' => $claimed];
 

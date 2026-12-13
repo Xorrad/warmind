@@ -585,10 +585,86 @@ export default {
     // Demo mode (demo-mode.js)
     Demo: 'Démo',
     'Demo mode': 'Mode démo',
-    'Reset demo': 'Réinitialiser la démo',
-    'Start the demo over with fresh sample data.': 'Recommencer la démo avec de nouvelles données d’exemple.',
-    'Sample tasks and a campaign at war, kept in this browser, with a button to skip to the next day. Your own game is not touched. The page reloads.':
-        'Des tâches d’exemple et une campagne en guerre, gardées dans ce navigateur, avec un bouton pour passer au jour suivant. Votre propre partie n’est pas touchée. La page se recharge.',
     'Demo mode: sample data kept in this browser only. Your own game is not touched.':
         'Mode démo : des données d’exemple gardées dans ce navigateur seulement. Votre propre partie n’est pas touchée.',
+    // Onboarding tour (ui/tutorial.js) and its settings
+    Help: 'Aide',
+    Tutorial: 'Tutoriel',
+    'A briefing from headquarters on how to play, step by step.': 'Un briefing de l’état-major sur le jeu, pas à pas.',
+    'Welcome, General': 'Bienvenue, mon général',
+    'The country is torn by civil war, and your faction looks to you. But an army only marches when its general gets things done: every task you finish earns the orders your troops need. Allow me to show you around.':
+        'Le pays est déchiré par la guerre civile, et votre faction compte sur vous. Mais une armée ne marche que si son général fait son devoir : chaque tâche terminée rapporte les ordres dont vos troupes ont besoin. Permettez-moi de vous faire visiter.',
+    'Every order you give costs action points (AP). Each night at midnight, headquarters grants new ones: more for every province you hold and every task you finished that day, fewer for every task still waiting. The card under your points estimates tonight’s gain; point at your points later to see it again.':
+        'Chaque ordre coûte des points d’action (PA). Chaque nuit à minuit, l’état-major en accorde de nouveaux : davantage pour chaque province tenue et chaque tâche terminée dans la journée, moins pour chaque tâche en attente. La fiche sous vos points estime le gain de cette nuit ; pointez vos points plus tard pour la revoir.',
+    'Your first task': 'Votre première tâche',
+    'Start with your duties. Note down something real you have to do (homework, an errand, a goal), give it a severity and a due date, and add it.':
+        'Commencez par vos devoirs. Notez une chose réelle à faire (un devoir, une course, un objectif), donnez-lui une gravité et une échéance, puis ajoutez-la.',
+    'Add a task to continue.': 'Ajoutez une tâche pour continuer.',
+    'The todo list': 'La liste des tâches',
+    'Each task shows the points it brings if you finish it today: tick it once it is done. Unfinished tasks cost points every day, more as their due date nears, and a single overdue task leaves the whole army without points.':
+        'Chaque tâche indique les points qu’elle rapporte si vous la terminez aujourd’hui : cochez-la une fois faite. Les tâches non terminées coûtent des points chaque jour, davantage à l’approche de l’échéance, et une seule tâche en retard prive toute l’armée de points.',
+    'Daily tasks': 'Tâches quotidiennes',
+    'Some duties come back every day: flash cards, exercise, practice. Add one as a daily task: it returns every morning and counts your streak.':
+        'Certains devoirs reviennent chaque jour : fiches, sport, entraînement. Ajoutez-en un comme tâche quotidienne : elle revient chaque matin et compte votre série.',
+    'Add a daily task to continue.': 'Ajoutez une tâche quotidienne pour continuer.',
+    'Bigger goals deserve a project: a group of tasks that wins a unique medal, and extra points, once they are all done. Create one; you can add its tasks later.':
+        'Les grands objectifs méritent un projet : un groupe de tâches qui rapporte une médaille unique, et des points en plus, une fois toutes terminées. Créez-en un ; vous pourrez ajouter ses tâches plus tard.',
+    'Create a project to continue.': 'Créez un projet pour continuer.',
+    'The front': 'Le front',
+    'Here is the country. Your provinces wear your colour; the other factions hold the rest. Drag to move the map, scroll or use the buttons to zoom, and switch to the terrain or culture view with the buttons in the corner.':
+        'Voici le pays. Vos provinces portent votre couleur ; les autres factions tiennent le reste. Faites glisser pour déplacer la carte, faites défiler ou utilisez les boutons pour zoomer, et passez à la vue du terrain ou des cultures avec les boutons dans le coin.',
+    'Your troops': 'Vos troupes',
+    'The boxes with a cross are units: battalions, regiments, divisions. Click one of yours to select it.':
+        'Les cases marquées d’une croix sont des unités : bataillons, régiments, divisions. Cliquez sur l’une des vôtres pour la sélectionner.',
+    'Select one of your units to continue.': 'Sélectionnez l’une de vos unités pour continuer.',
+    'You have no units left to command, so we will skip this part.': 'Vous n’avez plus d’unités à commander : passons cette partie.',
+    Moving: 'Se déplacer',
+    'Move a unit to continue.': 'Déplacez une unité pour continuer.',
+    'None of your units can move right now. You can try it later.':
+        'Aucune de vos unités ne peut se déplacer pour l’instant. Vous pourrez essayer plus tard.',
+    Attacking: 'Attaquer',
+    'Attack an enemy province to continue.': 'Attaquez une province ennemie pour continuer.',
+    'None of your units can attack right now (no enemy in reach, or a ceasefire). You can try it later.':
+        'Aucune de vos unités ne peut attaquer pour l’instant (pas d’ennemi à portée, ou un cessez-le-feu). Vous pourrez essayer plus tard.',
+    'Other orders': 'Autres ordres',
+    'The end of the day': 'La fin de la journée',
+    'Each day ends at midnight: you receive the points your tasks earned, then the enemy factions make their moves. When you come back, a report tells you what happened, and you can watch it again on the map.':
+        'Chaque journée se termine à minuit : vous recevez les points gagnés par vos tâches, puis les factions ennemies jouent. À votre retour, un rapport vous dit ce qui s’est passé, et vous pouvez le revoir sur la carte.',
+    'Supply lines': 'Lignes de ravitaillement',
+    'Keep your lines open: a unit cut off from your main territory is encircled, and loses strength every day until it breaks out.':
+        'Gardez vos lignes ouvertes : une unité coupée de votre territoire principal est encerclée, et perd des forces chaque jour jusqu’à ce qu’elle perce.',
+    'Going on leave? Declare a ceasefire with this white flag before you go: no points are won or lost, and nobody attacks until you are back.':
+        'Vous partez en permission ? Déclarez un cessez-le-feu avec ce drapeau blanc avant de partir : aucun point n’est gagné ni perdu, et personne n’attaque jusqu’à votre retour.',
+    'Good luck, General': 'Bonne chance, mon général',
+    'That is all. The rest you will learn at the front. You can read this briefing again from the settings.':
+        'C’est tout. Le reste, vous l’apprendrez au front. Vous pourrez relire ce briefing depuis les paramètres.',
+    Headquarters: 'État-major',
+    'A briefing from headquarters': 'Un briefing de l’état-major',
+    'General, headquarters has prepared a short briefing on leading your faction. Shall we go through it?':
+        'Mon général, l’état-major a préparé un court briefing sur la conduite de votre faction. Voulez-vous le parcourir ?',
+    'You can find it later in the settings.': 'Vous le retrouverez plus tard dans les paramètres.',
+    'Not now': 'Pas maintenant',
+    'Start the briefing': 'Commencer le briefing',
+    'Fold or unfold the note': 'Replier ou déplier la note',
+    'Show tutorial': 'Afficher le tutoriel',
+    'Show the tutorial': 'Afficher le tutoriel',
+    'The dashed provinces show where it can move, and what it costs. Click one to march there. The points of this move and of the attack next come back at the end of the briefing.':
+        'Les provinces en pointillés montrent où elle peut aller, et ce que cela coûte. Cliquez sur l’une d’elles pour y marcher. Les points de ce déplacement et de l’attaque qui suit vous seront rendus à la fin du briefing.',
+    'Provinces in red are enemy ground within reach, with your chance of victory. A unit moves or attacks once a day, so pick one that has not moved yet, click a red province and confirm the attack.':
+        'Les provinces en rouge sont des terres ennemies à portée, avec vos chances de victoire. Une unité se déplace ou attaque une fois par jour : choisissez-en une qui n’a pas encore bougé, cliquez sur une province rouge et confirmez l’attaque.',
+    'A selected unit has other orders, each with its cost:': 'Une unité sélectionnée a d’autres ordres, chacun avec son coût :',
+    'Strengthen: brings a worn-out unit back to full strength.': 'Renforcer : rend toute sa force à une unité épuisée.',
+    'Stack and split: merge units into a larger formation, or divide one.':
+        'Regrouper et scinder : réunir des unités en une formation plus grande, ou en diviser une.',
+    'Relocate: sends a unit further along a road.': 'Redéployer : envoie une unité plus loin par la route.',
+    'Recruit: select your capital or a town to raise new battalions.':
+        'Recruter : sélectionnez votre capitale ou une ville pour lever de nouveaux bataillons.',
+    'Short of points? Headquarters lends you what this order needs.':
+        'Pas assez de points ? L’état-major vous prête ce qu’il faut pour cet ordre.',
+    'Step {n} of {total}': 'Étape {n} sur {total}',
+    'Skip this step': 'Passer cette étape',
+    'Skip the tour': 'Passer la visite',
+    Back: 'Retour',
+    Finish: 'Terminer',
+    Next: 'Suivant',
 };

@@ -1,7 +1,7 @@
 /**
  * @file The new game menu: map seed, size and factions, the player's
  * starting points, difficulty, where
- * the starting units stand, with a preview of the map, on which the player
+ * the starting units stand, whether the onboarding tour runs, with a preview of the map, on which the player
  * picks their faction (a click; a hover names it).
  *
  * The preview is the generated map itself (provinces in their faction's
@@ -76,7 +76,8 @@ function drawPreview(target, map) {
 /**
  * Wire the new game menu.
  * @param {HTMLDialogElement} dialog
- * @param {(seed: string, setup: import('/engine/setup.js').Setup) => void} onStart
+ * @param {(seed: string, setup: import('/engine/setup.js').Setup, options: { tutorial: boolean }) => void} onStart
+ *   options.tutorial: run the onboarding tour once the campaign is on the map.
  * @returns {{ open: (options?: { seed?: string, setup?: Partial<import('/engine/setup.js').Setup>, required?: boolean }) => void }}
  *   `required`: no game to go back to, the menu cannot be closed.
  */
@@ -239,7 +240,7 @@ export function createNewGameDialog(dialog, onStart) {
         }
         required = false;
         dialog.close();
-        onStart(seed, setupOf());
+        onStart(seed, setupOf(), { tutorial: fields.tutorial.checked });
     });
 
     return {
@@ -255,6 +256,8 @@ export function createNewGameDialog(dialog, onStart) {
             fields.difficulty.value = s.difficulty;
             fields.placement.value = s.placement;
             fields.player.value = String(s.player);
+            // (the tour is on by default, every time)
+            fields.tutorial.checked = true;
             tip.hidden = true;
             seedError.textContent = '';
             document.body.classList.add('setting-up');
