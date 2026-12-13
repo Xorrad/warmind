@@ -7,8 +7,9 @@
  * account, or after a reset), the new game menu opens first. Test sessions
  * (?session=...) stay in the browser and also accept a ?seed=... and the
  * seed controls of the top bar, which would wipe a real campaign. Demo
- * mode (demo-mode.js, turned on in the settings) is a test session with
- * sample tasks and a campaign of its own, started without the menu.
+ * mode (demo-mode.js, on when its flag is in this browser's storage; no
+ * longer in the settings) is a test session with sample tasks and a
+ * campaign of its own, started without the menu.
  */
 
 import { generateMap } from '/engine/mapgen.js';
@@ -54,6 +55,8 @@ import { t, tn, locale, translateMessage, localName } from './i18n.js';
 import { medalName } from './ui/medals.js';
 import { createCeasefireDialog, renderCeasefireScreen } from './ui/ceasefire.js';
 import { ceasefireDays, declareCeasefire, endCeasefire } from '/engine/ceasefire.js';
+import { spendable, newTutorial, endTutorial } from '/engine/tutorial.js';
+import { createTutorial } from './ui/tutorial.js';
 
 const seedInput = /** @type {HTMLInputElement} */ (document.getElementById('seed'));
 /** The generated map, and the same map with the campaign's current owners. */
@@ -94,7 +97,13 @@ const game = createGameController({
     actionBar: h('div', { class: 'unit-actions', role: 'group', 'aria-label': t('Unit orders') }),
     notify,
     battle: createBattleDialog(document.getElementById('battle-dialog')),
+    // The onboarding tour (created further down, with the views) waits for
+    // the player's units and orders
+    onSelect: () => tutorial?.onSelect(),
+    onOrder: (type) => tutorial?.onOrder(type),
 });
+/** @type {ReturnType<typeof createTutorial>|null} */
+let tutorial = null;
 
 /** Let the browser paint and handle input before going on (a new task, after a frame). */
 const breathe = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
@@ -153,6 +162,8 @@ async function load(options, setup = null) {
     settle();
     renderAll();
     game.refresh();
+    // The campaign is on the map: the tour can start (or go on)
+    tutorial.mapReady();
 }
 
 /** Go on with the saved campaign. */
@@ -178,6 +189,7 @@ const projectTitle = (id) => store.get().projects.find((p) => p.id === id)?.titl
 
 // The list open in the task folder (on a phone: the list or the map on screen)
 const views = setupViews(document.getElementById('app'));
+tutorial = createTutorial({ store, views, game });
 /** The list a task is in. */
 const pageOf = (task) => (task.recurring ? 'streaks' : task.projectId ? 'projects' : 'todo');
 
@@ -578,14 +590,15 @@ function renderAll() {
     renderRecapButton();
     const now = clockNow();
     renderDate(now);
-    const { tasks, ledger, projects, medals, ceasefires } = store.get();
+    const { tasks, ledger, projects, medals, ceasefires, tutorial: tour } = store.get();
     renderCeasefireScreen(ceasefireScreen, ceasefires, now, ceasefireButton);
     if (!map) return;
     const context = { provincesOwned: provincesOwned(), now, ceasefires };
     const gains = completionGains(tasks, context);
     renderTasks(panels, tasks, now, gains, taskCallbacks, ceasefireDays(ceasefires));
     renderProjects(projectPanel, { projects, tasks, medals }, now, gains, projectCallbacks, taskCallbacks);
-    renderPoints(pointsEl, ledger.balance, estimateToday(tasks, context), {
+    // (less what the tour's orders cost: given back when it ends)
+    renderPoints(pointsEl, spendable(ledger.balance, tour), estimateToday(tasks, context), {
         tasks,
         provincesOwned: context.provincesOwned,
         // (a project's tasks count for nothing in the day: the project pays)
@@ -725,8 +738,13 @@ for (const el of document.querySelectorAll('.dev-controls')) el.hidden ||= demoM
 /* ---------- Settings and new games ---------- */
 
 // (the ledger is new then: a new account, or after a reset)
-const newGame = createNewGameDialog(document.getElementById('new-game-dialog'), (seed, setup) => {
-    store.update((s) => ({ ...s, ledger: { ...s.ledger, balance: setup.points } }));
+const newGame = createNewGameDialog(document.getElementById('new-game-dialog'), (seed, setup, { tutorial: withTour }) => {
+    // (the tour starts once the campaign is on the map)
+    store.update((s) => ({
+        ...s,
+        ledger: { ...s.ledger, balance: setup.points },
+        tutorial: withTour ? newTutorial() : endTutorial(),
+    }));
     startCampaign(seed, setup);
 });
 
@@ -759,9 +777,7 @@ const settings = createSettingsDialog(
             stopSaving();
             location.replace('/login/');
         },
-        demoMode,
-        onDemo: switchDemo,
-        onDemoReset: restartDemo,
+        onTutorial: () => tutorial.start(),
         onVision() {
             if (!baseMap) return;
             // (the displayed map shares the factions: recoloured with them)

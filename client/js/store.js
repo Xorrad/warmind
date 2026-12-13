@@ -14,6 +14,7 @@
 import { generateDemoData } from '/engine/demo.js';
 import { upgradeCampaign } from '/engine/units.js';
 import { designMedal } from '/engine/medals.js';
+import { normalizeTutorial, endTutorial } from '/engine/tutorial.js';
 import { session, demoMode, prefix } from './session.js';
 import { now } from './clock.js';
 import { loadSave, putSave } from './api.js';
@@ -48,7 +49,11 @@ export function createStore(initial) {
 /** A medal design without the class its name once had ("… (Second Class)"). */
 const classless = (d) => ({ ...d, name: d.name.replace(/ \((First|Second|Third) Class\)$/, '') });
 
-/** A complete, well-formed state from whatever was saved (old versions included). */
+/**
+ * A complete, well-formed state from whatever was saved (old versions
+ * included). No data at all: a new player (the tour starts with their first
+ * campaign); a save from before the tour: it is offered.
+ */
 function normalize(data) {
     // Projects and medals from before medals had designs get one (of their id)
     const projects = Array.isArray(data?.projects)
@@ -84,7 +89,8 @@ function normalize(data) {
               .filter((c) => typeof c?.from === 'string' && typeof c?.to === 'string')
               .map((c) => ({ from: c.from, to: c.to, shifted: Array.isArray(c.shifted) ? c.shifted : [] }))
         : [];
-    return { tasks, ledger, campaign, projects, medals, ceasefires };
+    const tutorial = normalizeTutorial(data?.tutorial, { existing: data !== null && data !== undefined });
+    return { tasks, ledger, campaign, projects, medals, ceasefires, tutorial };
 }
 
 /* ---------- localStorage (test sessions, and data from before the server) ---------- */
@@ -96,6 +102,7 @@ const KEYS = {
     projects: `${prefix}projects.v1`,
     medals: `${prefix}medals.v1`,
     ceasefires: `${prefix}ceasefires.v1`,
+    tutorial: `${prefix}tutorial.v1`,
 };
 
 function readLocal() {
@@ -252,7 +259,9 @@ if (session) {
     // nothing overdue yet: the days it skips grant points
     const generated = (session === 'demo' || demoMode) && local === null;
     const options = demoMode ? { unsettledDays: 0, overdue: false } : {};
-    initial = generated ? { ...generateDemoData({ now: now(), ...options }), campaign: null } : normalize(local);
+    // (generated data: a sandbox to show the game, without the tour; it can
+    // still be started from the settings)
+    initial = generated ? { ...generateDemoData({ now: now(), ...options }), campaign: null, tutorial: endTutorial() } : normalize(local);
     persist = writeLocal;
     writeLocal(initial);
 } else {

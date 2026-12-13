@@ -4438,3 +4438,152 @@ button.project-title:hover {
     text-transform: uppercase;
     transform: rotate(-3deg);
 }
+
+/* ---------- Onboarding tour (ui/tutorial.js) ---------- */
+
+/* What the step is about, picked out: the rest of the page dimmed around
+   it (the page still takes clicks, through the ring and the dim) */
+.tutorial-ring {
+    position: fixed;
+    z-index: 900;
+    border-radius: 6px;
+    box-shadow: 0 0 0 100vmax rgba(24, 14, 4, 0.38);
+    pointer-events: none;
+    transition:
+        left 0.2s,
+        top 0.2s,
+        width 0.2s,
+        height 0.2s;
+}
+
+.tutorial-ring.pointing {
+    outline: 2px dashed var(--stamp-red);
+    outline-offset: 2px;
+}
+
+/* A note from headquarters, typed on a slip of paper */
+.tutorial-note {
+    --sheet: #f1e6cb;
+    position: fixed;
+    z-index: 901;
+    display: grid;
+    gap: 8px;
+    width: min(360px, calc(100vw - 28px));
+    padding: 14px 18px 12px;
+    color: var(--ink);
+    font-size: 0.88rem;
+    line-height: 1.45;
+    rotate: -0.4deg;
+}
+
+.tutorial-note h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+}
+
+.tutorial-note p {
+    margin: 0;
+}
+
+.tutorial-from {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--stamp-red);
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.tutorial-count {
+    color: var(--ink-muted);
+    letter-spacing: 0.06em;
+}
+
+.tutorial-hint {
+    color: var(--ink-muted);
+    font-size: 0.8rem;
+}
+
+/* What the player has to do, to go on */
+.tutorial-todo {
+    padding-left: 10px;
+    border-left: 3px solid var(--stamp-red);
+    font-weight: 600;
+}
+
+.tutorial-note .modal-actions {
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+/* Text buttons: skip the step, skip the tour (no paper chip) */
+.tutorial-note button.link {
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    color: var(--ink-muted);
+    font: inherit;
+    font-size: 0.78rem;
+    text-decoration: underline;
+    text-transform: none;
+    letter-spacing: 0;
+    cursor: pointer;
+}
+
+.tutorial-note button.link::before,
+.tutorial-note button.link::after {
+    display: none;
+}
+
+.tutorial-note .modal-actions button.link {
+    margin-right: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tutorial-ring {
+        transition: none;
+    }
+}
+
+/* Fold or unfold the note: on a phone only (ui/tutorial.js folds it while
+   a unit's card is open, to keep the map in sight) */
+.tutorial-fold {
+    display: none;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--ink-muted);
+    font-size: 1rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.tutorial-note.folded .tutorial-fold {
+    rotate: 180deg;
+}
+
+@media (max-width: 699px) {
+    .tutorial-fold {
+        display: inline;
+    }
+
+    .tutorial-note.folded .tutorial-text,
+    .tutorial-note.folded .tutorial-hint {
+        display: none;
+    }
+}
+
+.tutorial-list {
+    display: grid;
+    gap: 3px;
+    margin: 0;
+    padding-left: 1.2em;
+}
+
+/* The tour's points step keeps the breakdown open (ui/tutorial.js) */
+.points.tutorial-open .points-popover {
+    display: block;
+}

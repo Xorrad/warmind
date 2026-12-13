@@ -20,7 +20,7 @@ const KINDS = [
     },
     {
         selector:
-            '.panel, .task, .province-info, .medal-card, .points-popover, .notice, .modal, .battle-side, .auth-card, .points, .session-badge, .debug-bar, .project',
+            '.panel, .task, .province-info, .medal-card, .points-popover, .notice, .modal, .battle-side, .auth-card, .points, .session-badge, .debug-bar, .project, .tutorial-note',
         amplitude: 3,
         step: 9,
         corner: 7,

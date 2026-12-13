@@ -444,25 +444,15 @@
                     </fieldset>
                 </section>
 
-                <!-- Demo mode (demo-mode.js): a sandbox for presentations, apart from the real game -->
-                <section class="settings-section" aria-labelledby="settings-demo">
-                    <h3 id="settings-demo" data-i18n>Demo</h3>
-                    <label class="check">
-                        <input name="demoMode" type="checkbox" />
-                        <span
-                            ><span data-i18n>Demo mode</span
-                            ><small class="hint" data-i18n
-                                >Sample tasks and a campaign at war, kept in this browser, with a button to skip to the next day. Your own
-                                game is not touched. The page reloads.</small
-                            ></span
-                        >
-                    </label>
+                <!-- The onboarding tour (ui/tutorial.js), from the start -->
+                <section class="settings-section" aria-labelledby="settings-help">
+                    <h3 id="settings-help" data-i18n>Help</h3>
                     <div class="settings-row">
                         <div>
-                            <strong data-i18n>Reset demo</strong>
-                            <small class="hint" data-i18n>Start the demo over with fresh sample data.</small>
+                            <strong data-i18n>Tutorial</strong>
+                            <small class="hint" data-i18n>A briefing from headquarters on how to play, step by step.</small>
                         </div>
-                        <button type="button" class="menu-btn" data-demo-reset data-i18n>Reset demo</button>
+                        <button type="button" class="menu-btn" data-tutorial-start data-i18n>Show tutorial</button>
                     </div>
                 </section>
 
@@ -543,6 +533,14 @@
                             <legend data-i18n>Starting units</legend>
                             <small class="hint" data-ng-placement-hint></small>
                         </fieldset>
+                        <!-- The onboarding tour (ui/tutorial.js), once the campaign is on the map -->
+                        <label class="check">
+                            <input name="tutorial" type="checkbox" checked />
+                            <span
+                                ><span data-i18n>Show the tutorial</span
+                                ><small class="hint" data-i18n>A briefing from headquarters on how to play, step by step.</small></span
+                            >
+                        </label>
                     </div>
                     <figure class="new-game-preview">
                         <div class="preview-frame">

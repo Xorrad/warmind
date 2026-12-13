@@ -105,6 +105,8 @@ function validate_save(mixed $data): ?string
         return 'campaign must be null or have a seed and units.';
     }
     if (isset($data->timeZone) && !is_string($data->timeZone)) return 'timeZone must be a string.';
+    // The onboarding tour's progress (engine/tutorial.js)
+    if (isset($data->tutorial) && !$data->tutorial instanceof stdClass) return 'tutorial must be an object.';
     return null;
 }
 
