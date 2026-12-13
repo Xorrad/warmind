@@ -1,7 +1,7 @@
 /**
  * @file The settings popup: sound volumes, language and colour vision
- * (kept on this device), and the account: start over (reset) or
- * delete it.
+ * (kept on this device), the onboarding tour, and the account:
+ * start over (reset) or delete it.
  */
 
 import { prefs } from '../prefs.js';
@@ -16,10 +16,11 @@ import { t, LANGUAGES, language, setLanguage } from '../i18n.js';
  * @param {() => Promise<void>} actions.onReset Asks, then wipes the game (and starts a new one).
  * @param {(password: string) => Promise<void>} actions.onDelete Deletes the account; throws with a message to show.
  * @param {() => void} actions.onVision The colour vision changed (in prefs): recolour.
+ * @param {() => void} actions.onTutorial Start the onboarding tour from the beginning.
  * @param {ReturnType<import('./music.js').createMusicPlayer>} [music] Its track, under the music volume.
  * @returns {{ open: () => void }}
  */
-export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, music) {
+export function createSettingsDialog(dialog, { onReset, onDelete, onVision, onTutorial }, music) {
     const sliders = {
         music: dialog.querySelector('input[name="music"]'),
         effects: dialog.querySelector('input[name="effects"]'),
@@ -89,6 +90,12 @@ export function createSettingsDialog(dialog, { onReset, onDelete, onVision }, mu
             onVision();
         });
     }
+
+    // The tour, from the start (over the page: the settings close)
+    dialog.querySelector('[data-tutorial-start]').addEventListener('click', () => {
+        dialog.close();
+        onTutorial();
+    });
 
     const deleteForm = dialog.querySelector('[data-delete-form]');
     const password = deleteForm.elements.password;

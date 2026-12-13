@@ -30,6 +30,7 @@ import { isCeasefireDay } from '/engine/ceasefire.js';
 import { recruitProvinces, recruitCost, isDrilling } from '/engine/recruit.js';
 import { dayKey } from '/engine/tasks.js';
 import { now } from './clock.js';
+import { tourOrder as tourOrderOf, spendOnTour, spendable } from '/engine/tutorial.js';
 import { playSelect, playMove, playStack, playResupply, playRefused, playBattle, playKey } from './ui/sound.js';
 
 /** Same number for the same text (FNV-1a). */
@@ -62,9 +63,12 @@ export function coordinates(map, p) {
  *   actionBar: HTMLElement,
  *   notify: ReturnType<typeof import('./ui/notices.js').createNotices>,
  *   battle: ReturnType<typeof import('./ui/battle.js').createBattleDialog>,
- * }} deps
+ *   onSelect?: () => void,
+ *   onOrder?: (type: string) => void,
+ * }} deps onSelect: one of the player's units was selected; onOrder: an
+ *   order was given (its action type). Both for the onboarding tour.
  */
-export function createGameController({ view, store, getMap, info, actionBar, notify, battle }) {
+export function createGameController({ view, store, getMap, info, actionBar, notify, battle, onSelect, onOrder }) {
     /**
      * Selected unit ids (the first one is the "primary": its province is
      * shown in the info card), and what the highlights show: 'orders' (moves
@@ -81,11 +85,38 @@ export function createGameController({ view, store, getMap, info, actionBar, not
     const unitById = (id) => campaign()?.units.find((u) => u.id === id) ?? null;
     /** Whether today is a ceasefire day: no attacks. */
     const ceasefire = () => isCeasefireDay(store.get().ceasefires, dayKey(now()));
-    const actor = () => ({ faction: player().id, balance: store.get().ledger.balance, ceasefire: ceasefire() });
+    // (the points of the tour's orders are not there: engine/tutorial.js)
+    const actor = () => ({
+        faction: player().id,
+        balance: spendable(store.get().ledger.balance, store.get().tutorial),
+        ceasefire: ceasefire(),
+    });
     const isOwn = (unit) => unit?.faction === player().id;
     /** The selected units that still exist. */
     const selectedUnits = () => selection.map(unitById).filter(Boolean);
     const ownSelection = () => selectedUnits().filter(isOwn);
+    /**
+     * Whether an order of this kind is the one the tour asks for: it costs
+     * its points, given back when the tour ends, and is lent them if short.
+     */
+    const tour = (type) => tourOrderOf(store.get().tutorial) === type;
+
+    /**
+     * Whether the player can give an order of this kind now (the tour asks
+     * for one only then): select (a unit of theirs), move or attack (a unit
+     * with its move left, and a province to go to; no attack in a ceasefire).
+     * @param {'select'|'move'|'attack'} kind
+     */
+    function canOrder(kind) {
+        const map = getMap();
+        const c = campaign();
+        if (!map || !c) return false;
+        const own = c.units.filter(isOwn);
+        if (kind === 'select') return own.length > 0;
+        if (kind === 'attack' && ceasefire()) return false;
+        const targets = kind === 'move' ? moveTargets : attackTargets;
+        return own.some((u) => movesLeft(u) > 0 && targets(c, map, u.id).length > 0);
+    }
 
     /* ---------- Messages ---------- */
 
@@ -162,7 +193,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             ? { ok: false, reason: tired }
             : moves.length
               ? {
-                    ok: costs[0] <= balance,
+                    ok: tour('move') || costs[0] <= balance,
                     cost: costs.length > 1 ? `${costs[0]}–${costs.at(-1)}` : String(costs[0]),
                     reason: needs(costs[0]),
                 }
@@ -181,7 +212,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             : !rested
               ? { ok: false, reason: tired }
               : groupAttacks(units).length
-                ? { ok: balance >= attackCost(1), cost: String(attackCost(1)), reason: needs(attackCost(1)) }
+                ? { ok: tour('attack') || balance >= attackCost(1), cost: String(attackCost(1)), reason: needs(attackCost(1)) }
                 : { ok: false, reason: t('No enemy province next to the selection.') };
 
         const toStrengthen = units.filter((u) => u.strength < UNITS.maxStrength);
@@ -229,7 +260,10 @@ export function createGameController({ view, store, getMap, info, actionBar, not
      */
     function run(action) {
         const map = getMap();
-        const v = validateAction(campaign(), map, actor(), action);
+        // The tour's order: counted on the tour (and lent when short), not
+        // taken from the ledger, so it comes back when the tour ends
+        const toured = tour(action.type);
+        const v = validateAction(campaign(), map, toured ? { ...actor(), balance: Infinity } : actor(), action);
         if (!v.ok) {
             playRefused();
             say(translateMessage(v.reason), 'error');
@@ -238,8 +272,9 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         store.update((s) => ({
             ...s,
             campaign: applyAction(s.campaign, action, map),
-            ledger: { ...s.ledger, balance: s.ledger.balance - v.cost },
+            ...(toured ? { tutorial: spendOnTour(s.tutorial, v.cost) } : { ledger: { ...s.ledger, balance: s.ledger.balance - v.cost } }),
         }));
+        onOrder?.(action.type);
         return v.cost;
     }
 
@@ -281,7 +316,9 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             const forces = battleForces(c, map, ids, target.id);
             return { forces, chance: winChance(forces.attackPower, forces.defensePower), cost: attackCostFor(c, map, ids, target.id) };
         };
-        battle.open({ map, province: target, candidates, selected: ticked, balance: actor().balance, evaluate }, (ids) => {
+        // (the tour's attack is lent the points it lacks)
+        const balance = tour('attack') ? Infinity : actor().balance;
+        battle.open({ map, province: target, candidates, selected: ticked, balance, evaluate }, (ids) => {
             const cost = run({ type: 'attack', unitIds: ids, to: target.id });
             if (cost === false) {
                 battle.close();
@@ -432,6 +469,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
             province ??= unit.province;
             mode ??= 'orders';
             refresh();
+            onSelect?.();
             return;
         }
 
@@ -458,6 +496,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         province = unit.province;
         mode = isOwn(unit) ? 'orders' : null;
         refresh();
+        if (isOwn(unit)) onSelect?.();
     }
 
     /**
@@ -565,7 +604,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                     province: m.province,
                     kind: 'move',
                     label: t('{n} AP', { n: m.cost }),
-                    affordable: m.cost <= balance,
+                    affordable: tour('move') || m.cost <= balance,
                     from: [...new Set(m.units.map((id) => unitById(id).province))],
                     color: map.factions[primary.faction].color,
                 });
@@ -578,7 +617,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
                     province: a.province,
                     kind: 'attack',
                     label,
-                    affordable: attackCostFor(c, map, a.units, a.province) <= balance,
+                    affordable: tour('attack') || attackCostFor(c, map, a.units, a.province) <= balance,
                     // (for the arrows shown while the pointer is over it)
                     from: [...new Set(a.units.map((id) => unitById(id).province))],
                     color: map.factions[primary.faction].color,
@@ -795,6 +834,7 @@ export function createGameController({ view, store, getMap, info, actionBar, not
         selectProvince,
         clear,
         refresh,
+        canOrder,
         reset: () => {
             selection = [];
             mode = null;

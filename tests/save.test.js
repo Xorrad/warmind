@@ -64,6 +64,12 @@ describe('save API', () => {
         expect((await c.get('/api/save')).body.data.ledger.balance).toBe(0);
     });
 
+    it('keeps the onboarding tour’s progress', async () => {
+        const data = game({ tutorial: { status: 'active', step: 'move' } });
+        await c.post('/api/save', { data, version: 0 });
+        expect((await c.get('/api/save')).body.data.tutorial).toEqual({ status: 'active', step: 'move' });
+    });
+
     it('refuses a save based on an outdated version and returns the current one', async () => {
         await c.post('/api/save', { data: game(), version: 0 });
         await c.post('/api/save', { data: game({ tasks: [] }), version: 1 });
@@ -96,6 +102,7 @@ describe('save API', () => {
             400,
         );
         expect((await c.post('/api/save', { data: game({ campaign: { units: [] } }), version: 0 })).status).toBe(400);
+        expect((await c.post('/api/save', { data: game({ tutorial: 'done' }), version: 0 })).status).toBe(400);
         expect((await c.post('/api/save', { data: game({ campaign: null }), version: 0 })).status).toBe(200);
         const huge = game({ tasks: [{ title: 'x'.repeat(MAX_SAVE_BYTES) }] });
         expect((await c.post('/api/save', { data: huge, version: 1 })).status).toBe(413);

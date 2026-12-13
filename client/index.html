@@ -444,6 +444,18 @@
                     </fieldset>
                 </section>
 
+                <!-- The onboarding tour (ui/tutorial.js), from the start -->
+                <section class="settings-section" aria-labelledby="settings-help">
+                    <h3 id="settings-help" data-i18n>Help</h3>
+                    <div class="settings-row">
+                        <div>
+                            <strong data-i18n>Tutorial</strong>
+                            <small class="hint" data-i18n>A briefing from headquarters on how to play, step by step.</small>
+                        </div>
+                        <button type="button" class="menu-btn" data-tutorial-start data-i18n>Show tutorial</button>
+                    </div>
+                </section>
+
                 <section class="settings-section" aria-labelledby="settings-account">
                     <h3 id="settings-account" data-i18n>Account</h3>
                     <div class="settings-row">
@@ -521,6 +533,14 @@
                             <legend data-i18n>Starting units</legend>
                             <small class="hint" data-ng-placement-hint></small>
                         </fieldset>
+                        <!-- The onboarding tour (ui/tutorial.js), once the campaign is on the map -->
+                        <label class="check">
+                            <input name="tutorial" type="checkbox" checked />
+                            <span
+                                ><span data-i18n>Show the tutorial</span
+                                ><small class="hint" data-i18n>A briefing from headquarters on how to play, step by step.</small></span
+                            >
+                        </label>
                     </div>
                     <figure class="new-game-preview">
                         <div class="preview-frame">
