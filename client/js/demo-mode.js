@@ -1,6 +1,7 @@
 /**
  * @file Demo mode: a sandbox for showing the game (in a presentation),
- * turned on in the settings. It is a test session of its own (see
+ * on when its flag is in this browser's storage (demoKey(); no longer in
+ * the settings: its badge still resets or leaves it). It is a test session of its own (see
  * session.js), so its tasks, points and campaign stay in this browser's
  * localStorage, apart from the player's real game, which is never loaded,
  * changed or saved while it is on. Unlike the other test sessions it works

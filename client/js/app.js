@@ -7,8 +7,9 @@
  * account, or after a reset), the new game menu opens first. Test sessions
  * (?session=...) stay in the browser and also accept a ?seed=... and the
  * seed controls of the top bar, which would wipe a real campaign. Demo
- * mode (demo-mode.js, turned on in the settings) is a test session with
- * sample tasks and a campaign of its own, started without the menu.
+ * mode (demo-mode.js, on when its flag is in this browser's storage; no
+ * longer in the settings) is a test session with sample tasks and a
+ * campaign of its own, started without the menu.
  */
 
 import { generateMap } from '/engine/mapgen.js';
@@ -759,9 +760,6 @@ const settings = createSettingsDialog(
             stopSaving();
             location.replace('/login/');
         },
-        demoMode,
-        onDemo: switchDemo,
-        onDemoReset: restartDemo,
         onVision() {
             if (!baseMap) return;
             // (the displayed map shares the factions: recoloured with them)

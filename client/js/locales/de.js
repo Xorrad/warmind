@@ -586,10 +586,6 @@ export default {
     // Demo mode (demo-mode.js)
     Demo: 'Demo',
     'Demo mode': 'Demomodus',
-    'Reset demo': 'Demo zurücksetzen',
-    'Start the demo over with fresh sample data.': 'Die Demo mit neuen Beispieldaten neu beginnen.',
-    'Sample tasks and a campaign at war, kept in this browser, with a button to skip to the next day. Your own game is not touched. The page reloads.':
-        'Beispielaufgaben und ein Feldzug im Krieg, in diesem Browser gespeichert, mit einer Schaltfläche, um zum nächsten Tag zu springen. Dein eigenes Spiel bleibt unberührt. Die Seite wird neu geladen.',
     'Demo mode: sample data kept in this browser only. Your own game is not touched.':
         'Demomodus: Beispieldaten, nur in diesem Browser gespeichert. Dein eigenes Spiel bleibt unberührt.',
 };
